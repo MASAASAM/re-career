@@ -147,7 +147,7 @@ export function WeightingStep({
   return (
     <section
       aria-labelledby="step-weights-heading"
-      className="divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white"
+      className="divide-y divide-[#D8E4DC] rounded-xl border border-[#D8E4DC] bg-white"
     >
       <div className="p-6 sm:p-8">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -155,7 +155,7 @@ export function WeightingStep({
             id="step-weights-heading"
             className="text-lg font-semibold tracking-tight text-slate-900"
           >
-            <span className="mr-2 font-semibold text-[#1B3B5F] tabular-nums">01.</span>
+            <span className="mr-2 font-semibold text-[#2E6F56] tabular-nums">01.</span>
             自己分析・条件の重みづけ
           </h2>
           <span className="text-xs font-medium text-slate-500 tabular-nums">
@@ -179,7 +179,7 @@ export function WeightingStep({
               key={preset.id}
               type="button"
               onClick={() => onApplyPreset(preset.weights)}
-              className="inline-flex min-h-[34px] items-center rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:border-slate-500 hover:bg-slate-50 hover:text-slate-900 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1B3B5F]/30"
+              className="inline-flex min-h-[34px] items-center rounded-lg border border-[#C6D7CC] bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:border-[#2E6F56]/60 hover:bg-[#F2F7F4] hover:text-slate-900 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2E6F56]/30"
             >
               {preset.label}
             </button>
@@ -201,14 +201,14 @@ export function WeightingStep({
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="キーワードで項目を絞り込む（例：残業、手当、評価、リモート）"
-              className="h-10 w-full rounded-lg border border-slate-300 bg-white pl-10 pr-9 text-xs text-slate-900 placeholder:text-slate-400 transition-colors hover:border-slate-400 focus:border-[#1B3B5F] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1B3B5F]/20"
+              className="h-10 w-full rounded-lg border border-[#C6D7CC] bg-white pl-10 pr-9 text-xs text-slate-900 placeholder:text-slate-400 transition-colors hover:border-[#9EB9A8] focus:border-[#2E6F56] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#2E6F56]/20"
             />
             {searchQuery && (
               <button
                 type="button"
                 onClick={() => setSearchQuery('')}
                 aria-label="検索キーワードをクリア"
-                className="absolute right-2.5 top-1/2 inline-flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                className="absolute right-2.5 top-1/2 inline-flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded text-slate-400 hover:bg-[#EDF4EF] hover:text-slate-700"
               >
                 <X aria-hidden="true" className="h-3.5 w-3.5" />
               </button>
@@ -218,16 +218,16 @@ export function WeightingStep({
           <div
             role="tablist"
             aria-label="カテゴリ絞り込み"
-            className="flex flex-wrap items-center gap-1.5 rounded-lg bg-slate-100 p-1"
+            className="flex flex-wrap items-center gap-1.5 rounded-lg bg-[#E9F1EC] p-1"
           >
             <button
               type="button"
               role="tab"
               aria-selected={effectiveCategory === 'all'}
               onClick={() => setSelectedCategory('all')}
-              className={`rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1B3B5F]/30 ${
+              className={`rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2E6F56]/30 ${
                 effectiveCategory === 'all'
-                  ? 'bg-white text-slate-900 shadow-xs'
+                  ? 'bg-white text-[#1F4E3C] shadow-xs'
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
@@ -278,9 +278,9 @@ export function WeightingStep({
                   role="tab"
                   aria-selected={isActive}
                   onClick={() => setSelectedCategory(category.id)}
-                  className={`rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1B3B5F]/30 ${
+                  className={`rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2E6F56]/30 ${
                     isActive
-                      ? 'bg-white text-slate-900 shadow-xs'
+                      ? 'bg-white text-[#1F4E3C] shadow-xs'
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
@@ -302,11 +302,11 @@ export function WeightingStep({
           </p>
         </div>
       ) : (
-        <div className="divide-y divide-slate-200">
+        <div className="divide-y divide-[#D8E4DC]">
           {groupedCriteria.map(({ category, items, categoryPercentage }) => (
             <div key={category.id}>
-              <div className="flex items-baseline justify-between bg-slate-50/90 px-6 py-2.5 sm:px-8">
-                <h3 className="text-xs font-semibold text-slate-800">
+              <div className="flex items-baseline justify-between bg-[#EFF5F1] px-6 py-2.5 sm:px-8">
+                <h3 className="text-xs font-semibold text-[#1F4E3C]">
                   {category.label}
                 </h3>
                 <span className="text-xs text-slate-500 tabular-nums">
@@ -314,7 +314,7 @@ export function WeightingStep({
                 </span>
               </div>
 
-              <div className="divide-y divide-slate-100">
+              <div className="divide-y divide-[#E7EFE9]">
                 {items.map((criterion) => {
                   const isRequired = requiredSet.has(criterion.id);
                   const isUnneeded = unneededSet.has(criterion.id);
@@ -359,7 +359,7 @@ export function WeightingStep({
                                 data-pdf-ignore="true"
                                 onClick={() => onRemoveCriterion(criterion.id)}
                                 aria-label={`${criterion.label}を削除`}
-                                className="inline-flex h-6 w-6 items-center justify-center rounded text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1B3B5F]/30"
+                                className="inline-flex h-6 w-6 items-center justify-center rounded text-slate-400 transition-colors hover:bg-[#EDF4EF] hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2E6F56]/30"
                               >
                                 <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
                               </button>
@@ -384,7 +384,7 @@ export function WeightingStep({
                           </span>
                           <span
                             className={`w-12 text-sm font-semibold tabular-nums ${
-                              isUnneeded ? 'text-slate-400' : 'text-[#1B3B5F]'
+                              isUnneeded ? 'text-slate-400' : 'text-[#2E6F56]'
                             }`}
                           >
                             {percentage.toFixed(1)}%
@@ -398,7 +398,7 @@ export function WeightingStep({
                           className={`inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold transition-colors select-none whitespace-nowrap shrink-0 ${
                             isUnneeded
                               ? 'border-slate-400 bg-slate-200/80 text-slate-800'
-                              : 'border-slate-300 bg-white text-slate-600 hover:border-slate-400 hover:bg-slate-50 hover:text-slate-900'
+                              : 'border-[#C6D7CC] bg-white text-slate-600 hover:border-[#9EB9A8] hover:bg-[#F3F8F5] hover:text-slate-900'
                           }`}
                         >
                           <input
@@ -419,7 +419,7 @@ export function WeightingStep({
                           }
                           disabled={score <= 0}
                           aria-label={`${criterion.label}の重みを1下げる`}
-                          className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-slate-300 bg-white text-slate-700 transition-colors hover:border-slate-400 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1B3B5F]/30"
+                          className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#C6D7CC] bg-white text-slate-700 transition-colors hover:border-[#2E6F56]/50 hover:bg-[#F3F8F5] disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2E6F56]/30"
                         >
                           <Minus aria-hidden="true" className="h-3.5 w-3.5" />
                         </button>
@@ -440,10 +440,10 @@ export function WeightingStep({
                             }${score}点（${levelText}・構成比${percentage.toFixed(1)}%）`}
                             style={{
                               background: `linear-gradient(to right, ${
-                                isRequired ? '#9F1239' : '#1B3B5F'
+                                isRequired ? '#9F1239' : '#2E6F56'
                               } 0%, ${
-                                isRequired ? '#9F1239' : '#1B3B5F'
-                              } ${fillPercent}%, #E2E8F0 ${fillPercent}%, #E2E8F0 100%)`,
+                                isRequired ? '#9F1239' : '#2E6F56'
+                              } ${fillPercent}%, #DCE6DF ${fillPercent}%, #DCE6DF 100%)`,
                             }}
                             className="weight-slider w-full"
                           />
@@ -457,7 +457,7 @@ export function WeightingStep({
                           }
                           disabled={score >= 10}
                           aria-label={`${criterion.label}の重みを1上げる`}
-                          className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-slate-300 bg-white text-slate-700 transition-colors hover:border-slate-400 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1B3B5F]/30"
+                          className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#C6D7CC] bg-white text-slate-700 transition-colors hover:border-[#2E6F56]/50 hover:bg-[#F3F8F5] disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2E6F56]/30"
                         >
                           <Plus aria-hidden="true" className="h-3.5 w-3.5" />
                         </button>
@@ -475,7 +475,7 @@ export function WeightingStep({
                           className={`inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold transition-colors select-none whitespace-nowrap shrink-0 ${
                             isRequired
                               ? 'border-rose-300 bg-rose-100/80 text-rose-900'
-                              : 'border-slate-300 bg-white text-slate-600 hover:border-slate-400 hover:bg-slate-50 hover:text-slate-900'
+                              : 'border-[#C6D7CC] bg-white text-slate-600 hover:border-[#9EB9A8] hover:bg-[#F3F8F5] hover:text-slate-900'
                           }`}
                         >
                           <input
@@ -510,10 +510,10 @@ export function WeightingStep({
                             }
                             placeholder={criterion.commentPlaceholder}
                             maxLength={80}
-                            className={`h-9 w-full rounded-md border pl-8 pr-8 text-xs transition-colors placeholder:text-slate-400 focus:border-[#1B3B5F] focus:bg-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1B3B5F]/20 ${
+                            className={`h-9 w-full rounded-md border pl-8 pr-8 text-xs transition-colors placeholder:text-slate-400 focus:border-[#2E6F56] focus:bg-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[#2E6F56]/20 ${
                               comment
-                                ? 'border-slate-300 bg-white text-slate-800'
-                                : 'border-slate-200 bg-slate-50/70 text-slate-700 hover:border-slate-300'
+                                ? 'border-[#C6D7CC] bg-white text-slate-800'
+                                : 'border-[#E0EAE3] bg-[#F5F9F6] text-slate-700 hover:border-[#C6D7CC]'
                             }`}
                           />
                           {comment && (
@@ -522,7 +522,7 @@ export function WeightingStep({
                               data-pdf-ignore="true"
                               onClick={() => onChangeComment(criterion.id, '')}
                               aria-label={`${criterion.label}のコメントをクリア`}
-                              className="absolute right-2 top-1/2 inline-flex h-5 w-5 -translate-y-1/2 items-center justify-center rounded text-slate-400 hover:bg-slate-100 hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1B3B5F]/30"
+                              className="absolute right-2 top-1/2 inline-flex h-5 w-5 -translate-y-1/2 items-center justify-center rounded text-slate-400 hover:bg-[#EDF4EF] hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2E6F56]/30"
                             >
                               <X aria-hidden="true" className="h-3 w-3" />
                             </button>
@@ -557,12 +557,12 @@ export function WeightingStep({
             onChange={(e) => setCustomLabel(e.target.value)}
             placeholder="例：社員食堂の有無、英語を活かせる環境、ペット可オフィス など"
             maxLength={40}
-            className="h-11 flex-1 rounded-lg border border-slate-300 bg-white px-3.5 text-sm text-slate-900 placeholder:text-slate-400 transition-colors hover:border-slate-400 focus:border-[#1B3B5F] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1B3B5F]/25"
+            className="h-11 flex-1 rounded-lg border border-[#C6D7CC] bg-white px-3.5 text-sm text-slate-900 placeholder:text-slate-400 transition-colors hover:border-[#9EB9A8] focus:border-[#2E6F56] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#2E6F56]/25"
           />
           <button
             type="submit"
             disabled={!customLabel.trim()}
-            className="inline-flex h-11 items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-white px-4 text-sm font-medium text-slate-800 transition-colors hover:border-slate-400 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1B3B5F]/30"
+            className="inline-flex h-11 items-center justify-center gap-1.5 rounded-lg border border-[#C6D7CC] bg-white px-4 text-sm font-medium text-slate-800 transition-colors hover:border-[#2E6F56]/60 hover:bg-[#F2F7F4] disabled:cursor-not-allowed disabled:opacity-50 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2E6F56]/30"
           >
             <Plus aria-hidden="true" className="h-4 w-4" />
             <span>項目を追加</span>

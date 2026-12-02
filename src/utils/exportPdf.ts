@@ -23,7 +23,7 @@ export async function exportElementToA4Pdf(
   );
 
   const canvas = await toCanvas(element, {
-    backgroundColor: '#F6F7F9',
+    backgroundColor: '#F3F7F4',
     pixelRatio: safePixelRatio,
     cacheBust: true,
     skipFonts: true,
@@ -63,7 +63,7 @@ export async function exportElementToA4Pdf(
       throw new Error('Canvas context could not be initialized.');
     }
 
-    ctx.fillStyle = '#F6F7F9';
+    ctx.fillStyle = '#F3F7F4';
     ctx.fillRect(0, 0, sliceCanvas.width, sliceCanvas.height);
     ctx.drawImage(
       canvas,

@@ -36,9 +36,9 @@ export function SelectionSummary({
   return (
     <aside
       aria-labelledby="summary-heading"
-      className="rounded-xl border border-slate-200 bg-white p-6 lg:sticky lg:top-8"
+      className="rounded-xl border border-[#D8E4DC] bg-white p-6 lg:sticky lg:top-8"
     >
-      <div className="flex items-baseline justify-between gap-2 border-b border-slate-200 pb-4">
+      <div className="flex items-baseline justify-between gap-2 border-b border-[#D8E4DC] pb-4">
         <h2
           id="summary-heading"
           className="text-base font-semibold tracking-tight text-slate-900"
@@ -64,7 +64,7 @@ export function SelectionSummary({
               type="button"
               data-pdf-ignore="true"
               onClick={onBackToWeights}
-              className="text-xs font-medium text-[#1B3B5F] underline-offset-4 hover:underline whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1B3B5F]/30 rounded"
+              className="text-xs font-medium text-[#2E6F56] underline-offset-4 hover:underline whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2E6F56]/30 rounded"
             >
               編集する
             </button>
@@ -101,7 +101,7 @@ export function SelectionSummary({
           </dd>
         </div>
 
-        <div className="border-t border-slate-100 pt-5">
+        <div className="border-t border-[#E7EFE9] pt-5">
           <dt className="text-xs font-medium text-slate-500">02. 目指す業界</dt>
           <dd className="mt-1.5 text-sm font-semibold text-slate-900">
             {selectedIndustry ? (
@@ -112,7 +112,7 @@ export function SelectionSummary({
           </dd>
         </div>
 
-        <div className="border-t border-slate-100 pt-5">
+        <div className="border-t border-[#E7EFE9] pt-5">
           <div className="flex items-baseline justify-between gap-2">
             <dt className="text-xs font-medium text-slate-500">
               03. 希望する職種
@@ -136,7 +136,7 @@ export function SelectionSummary({
                   type="button"
                   onClick={() => onRemoveRole(role)}
                   aria-label={`${role}を選択解除`}
-                  className="inline-flex min-h-[34px] items-center gap-1.5 rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-800 transition-colors hover:border-slate-300 hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1B3B5F]/30"
+                  className="inline-flex min-h-[34px] items-center gap-1.5 rounded-md border border-[#CFE0D5] bg-[#F2F7F4] px-2.5 py-1 text-xs font-medium text-[#1F4E3C] transition-colors hover:border-[#2E6F56]/40 hover:bg-[#E7F2EC] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2E6F56]/30"
                 >
                   <span>{role}</span>
                   <X
@@ -187,13 +187,13 @@ export function SelectionSummary({
       ) : (
         <div
           data-pdf-ignore="true"
-          className="mt-6 space-y-2.5 border-t border-slate-200 pt-5"
+          className="mt-6 space-y-2.5 border-t border-[#D8E4DC] pt-5"
         >
           <button
             type="button"
             onClick={onConfirm}
             disabled={!canConfirm}
-            className="inline-flex h-11 w-full items-center justify-center rounded-lg bg-[#1B3B5F] px-5 text-sm font-semibold text-white transition-colors hover:bg-[#152E4A] disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-500 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1B3B5F]/40 focus-visible:ring-offset-1"
+            className="inline-flex h-11 w-full items-center justify-center rounded-lg bg-[#2E6F56] px-5 text-sm font-semibold text-white transition-colors hover:bg-[#245A45] disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-500 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2E6F56]/40 focus-visible:ring-offset-1"
           >
             この条件で設定を完了する
           </button>
@@ -202,7 +202,7 @@ export function SelectionSummary({
             <button
               type="button"
               onClick={onBackToWeights}
-              className="inline-flex h-10 items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 transition-colors hover:border-slate-300 hover:bg-slate-50 hover:text-slate-900 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1B3B5F]/30"
+              className="inline-flex h-10 items-center justify-center gap-1.5 rounded-lg border border-[#C6D7CC] bg-white px-3 text-xs font-medium text-slate-700 transition-colors hover:border-[#2E6F56]/50 hover:bg-[#F3F8F5] hover:text-slate-900 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2E6F56]/30"
             >
               <ArrowLeft aria-hidden="true" className="h-3.5 w-3.5" />
               <span>重みづけへ</span>
@@ -211,7 +211,7 @@ export function SelectionSummary({
               type="button"
               onClick={onReset}
               disabled={!hasAnySelection}
-              className="inline-flex h-10 items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-medium text-slate-600 transition-colors hover:border-slate-300 hover:bg-slate-50 hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-40 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1B3B5F]/30"
+              className="inline-flex h-10 items-center justify-center gap-1.5 rounded-lg border border-[#C6D7CC] bg-white px-3 text-xs font-medium text-slate-600 transition-colors hover:border-[#2E6F56]/50 hover:bg-[#F3F8F5] hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-40 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2E6F56]/30"
             >
               <RotateCcw aria-hidden="true" className="h-3.5 w-3.5" />
               <span>選択を解除</span>

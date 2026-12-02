@@ -21,7 +21,7 @@ export function IndustrySelectStep({
           id="step-industry-heading"
           className="text-lg font-semibold tracking-tight text-slate-900"
         >
-          <span className="mr-2 font-semibold text-[#1B3B5F] tabular-nums">02.</span>
+          <span className="mr-2 font-semibold text-[#2E6F56] tabular-nums">02.</span>
           就職を目指す業界を選択
         </h2>
         <span className="text-xs font-medium text-slate-500">必須 · 1つ選択</span>
@@ -43,7 +43,7 @@ export function IndustrySelectStep({
             id="industry-select"
             value={selectedIndustryId}
             onChange={(e) => onSelectIndustry(e.target.value)}
-            className="h-12 w-full appearance-none rounded-lg border border-slate-300 bg-white pl-4 pr-11 text-[15px] font-medium text-slate-900 transition-colors hover:border-slate-400 focus:border-[#1B3B5F] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1B3B5F]/25"
+            className="h-12 w-full appearance-none rounded-lg border border-[#C6D7CC] bg-white pl-4 pr-11 text-[15px] font-medium text-slate-900 transition-colors hover:border-[#9EB9A8] focus:border-[#2E6F56] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#2E6F56]/25"
           >
             <option value="">業界を選択してください</option>
             {industries.map((industry) => (

@@ -640,9 +640,9 @@ export function GeminiChatWidget({ context }: GeminiChatWidgetProps) {
             width: `${panelSize.width}px`,
             height: `${panelSize.height}px`,
           }}
-          className={`relative mb-3 flex max-h-[calc(100vh-5.5rem)] max-w-[calc(100vw-1.5rem)] flex-col overflow-hidden rounded-xl border border-slate-200 bg-white ${
+          className={`relative mb-3 flex max-h-[calc(100vh-5.5rem)] max-w-[calc(100vw-1.5rem)] flex-col overflow-hidden rounded-xl border border-[#D8E4DC] bg-white ${
             isDragging || isResizing
-              ? 'shadow-2xl ring-2 ring-[#1B3B5F]/20 select-none'
+              ? 'shadow-2xl ring-2 ring-[#2E6F56]/25 select-none'
               : 'shadow-xl'
           }`}
         >
@@ -695,26 +695,26 @@ export function GeminiChatWidget({ context }: GeminiChatWidgetProps) {
             aria-hidden="true"
             className="group absolute bottom-0 right-0 z-30 flex h-4 w-4 cursor-nwse-resize items-end justify-end p-1 touch-none"
           >
-            <span className="h-2 w-2 rounded-br border-b-2 border-r-2 border-slate-300 transition-colors group-hover:border-[#1B3B5F]" />
+            <span className="h-2 w-2 rounded-br border-b-2 border-r-2 border-slate-300 transition-colors group-hover:border-[#2E6F56]" />
           </div>
 
           <div
             onPointerDown={(e) => startDrag(e, false)}
             title="ドラッグして位置を移動"
-            className={`flex items-center justify-between gap-2 border-b border-slate-200 bg-[#1B3B5F] px-4 py-3 text-white select-none touch-none ${
+            className={`flex items-center justify-between gap-2 border-b border-[#245A45]/20 bg-[#2E6F56] px-4 py-3 text-white select-none touch-none ${
               isDragging ? 'cursor-grabbing' : 'cursor-grab'
             }`}
           >
             <div className="flex min-w-0 items-center gap-2.5">
               <GripHorizontal
                 aria-hidden="true"
-                className="h-4 w-4 shrink-0 text-slate-300"
+                className="h-4 w-4 shrink-0 text-emerald-100/80"
               />
               <div className="min-w-0">
                 <h2 className="text-sm font-semibold tracking-tight whitespace-nowrap">
                   Gemini キャリア相談
                 </h2>
-                <p className="truncate text-[11px] text-slate-200">
+                <p className="truncate text-[11px] text-emerald-50/90">
                   ドラッグで移動・枠や角からサイズ変更
                 </p>
               </div>
@@ -724,7 +724,7 @@ export function GeminiChatWidget({ context }: GeminiChatWidgetProps) {
                 <button
                   type="button"
                   onClick={handleResetLayout}
-                  className="rounded-md px-2 py-1 text-[11px] font-medium text-slate-200 transition-colors hover:bg-white/10 hover:text-white whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/50"
+                  className="rounded-md px-2 py-1 text-[11px] font-medium text-emerald-50/90 transition-colors hover:bg-white/15 hover:text-white whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/50"
                 >
                   元に戻す
                 </button>
@@ -735,7 +735,7 @@ export function GeminiChatWidget({ context }: GeminiChatWidgetProps) {
                   onClick={handleClearChat}
                   aria-label="会話履歴をクリア"
                   title="会話をクリア"
-                  className="inline-flex h-8 w-8 items-center justify-center rounded-md text-slate-200 transition-colors hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/50"
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-md text-emerald-50/90 transition-colors hover:bg-white/15 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/50"
                 >
                   <RotateCcw aria-hidden="true" className="h-4 w-4" />
                 </button>
@@ -744,14 +744,14 @@ export function GeminiChatWidget({ context }: GeminiChatWidgetProps) {
                 type="button"
                 onClick={() => setIsOpen(false)}
                 aria-label="チャットを閉じる"
-                className="inline-flex h-8 w-8 items-center justify-center rounded-md text-slate-200 transition-colors hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/50"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-md text-emerald-50/90 transition-colors hover:bg-white/15 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/50"
               >
                 <X aria-hidden="true" className="h-4 w-4" />
               </button>
             </div>
           </div>
 
-          <div className="flex-1 overflow-y-auto bg-[#F8FAFC] px-4 py-4">
+          <div className="flex-1 overflow-y-auto bg-[#F5F9F6] px-4 py-4">
             {apiKeyConfigured === false ? (
               <div className="rounded-lg border border-amber-200 bg-amber-50/80 p-4 text-xs leading-relaxed text-amber-950">
                 <div className="flex items-start gap-2">
@@ -801,7 +801,7 @@ export function GeminiChatWidget({ context }: GeminiChatWidgetProps) {
               </div>
             ) : messages.length === 0 ? (
               <div className="space-y-4">
-                <div className="rounded-lg border border-slate-200 bg-white p-3.5 text-xs leading-relaxed text-slate-700">
+                <div className="rounded-lg border border-[#D8E4DC] bg-white p-3.5 text-xs leading-relaxed text-slate-700">
                   こんにちは。再就職に向けた自己分析や条件の重みづけ、業界・職種選びについて何でもご相談ください。画面で設定している内容を踏まえてアドバイスします。
                 </div>
 
@@ -815,7 +815,7 @@ export function GeminiChatWidget({ context }: GeminiChatWidgetProps) {
                         key={prompt}
                         type="button"
                         onClick={() => void sendMessage(prompt)}
-                        className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-left text-xs font-medium text-slate-700 transition-colors hover:border-[#1B3B5F]/40 hover:bg-slate-50 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1B3B5F]/30"
+                        className="rounded-lg border border-[#D8E4DC] bg-white px-3 py-2 text-left text-xs font-medium text-slate-700 transition-colors hover:border-[#2E6F56]/50 hover:bg-[#F2F7F4] hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2E6F56]/30"
                       >
                         {prompt}
                       </button>
@@ -837,8 +837,8 @@ export function GeminiChatWidget({ context }: GeminiChatWidgetProps) {
                       <div
                         className={`max-w-[85%] rounded-lg px-3.5 py-2.5 text-xs leading-relaxed whitespace-pre-wrap break-words ${
                           isUser
-                            ? 'bg-[#1B3B5F] text-white'
-                            : 'border border-slate-200 bg-white text-slate-800'
+                            ? 'bg-[#2E6F56] text-white'
+                            : 'border border-[#D8E4DC] bg-white text-slate-800'
                         }`}
                       >
                         {isPendingResponse ? (
@@ -872,7 +872,7 @@ export function GeminiChatWidget({ context }: GeminiChatWidgetProps) {
 
           <form
             onSubmit={handleSubmit}
-            className="border-t border-slate-200 bg-white p-3"
+            className="border-t border-[#D8E4DC] bg-white p-3"
           >
             <div className="flex items-end gap-2">
               <label htmlFor="gemini-chat-input" className="sr-only">
@@ -892,7 +892,7 @@ export function GeminiChatWidget({ context }: GeminiChatWidgetProps) {
                 }
                 maxLength={2000}
                 disabled={isStreaming || apiKeyConfigured === false}
-                className="max-h-28 min-h-[40px] flex-1 resize-none rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs leading-relaxed text-slate-900 placeholder:text-slate-400 transition-colors focus:border-[#1B3B5F] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1B3B5F]/20 disabled:bg-slate-50"
+                className="max-h-28 min-h-[40px] flex-1 resize-none rounded-lg border border-[#C6D7CC] bg-white px-3 py-2 text-xs leading-relaxed text-slate-900 placeholder:text-slate-400 transition-colors focus:border-[#2E6F56] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#2E6F56]/20 disabled:bg-slate-50"
               />
               <button
                 type="submit"
@@ -902,7 +902,7 @@ export function GeminiChatWidget({ context }: GeminiChatWidgetProps) {
                   !inputValue.trim()
                 }
                 aria-label="送信"
-                className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[#1B3B5F] text-white transition-colors hover:bg-[#152E4A] disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1B3B5F]/40"
+                className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[#2E6F56] text-white transition-colors hover:bg-[#245A45] disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2E6F56]/40"
               >
                 {isStreaming ? (
                   <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />
@@ -927,7 +927,7 @@ export function GeminiChatWidget({ context }: GeminiChatWidgetProps) {
           isOpen ? 'Geminiチャットを閉じる' : 'Geminiにチャットで相談する'
         }
         title="クリックで開閉・ドラッグで位置を移動"
-        className={`inline-flex h-12 items-center gap-2 rounded-full bg-[#1B3B5F] px-5 text-sm font-semibold text-white shadow-md transition-shadow duration-150 select-none touch-none hover:bg-[#152E4A] hover:shadow-lg whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1B3B5F]/40 focus-visible:ring-offset-2 ${
+        className={`inline-flex h-12 items-center gap-2 rounded-full bg-[#2E6F56] px-5 text-sm font-semibold text-white shadow-md transition-shadow duration-150 select-none touch-none hover:bg-[#245A45] hover:shadow-lg whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2E6F56]/40 focus-visible:ring-offset-2 ${
           isDragging ? 'cursor-grabbing shadow-xl' : 'cursor-grab'
         }`}
       >

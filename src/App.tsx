@@ -398,8 +398,8 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen bg-[#F6F7F9] text-slate-900">
-      <header className="border-b border-slate-200 bg-white">
+    <div className="min-h-screen bg-[#F3F7F4] text-slate-900">
+      <header className="border-b border-[#D8E4DC] bg-white">
         <div className="mx-auto flex max-w-5xl items-center justify-between gap-8 px-6 py-4">
           <span className="text-base font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0">
             再就職キャリアステップ
@@ -416,9 +416,9 @@ export default function App() {
                 setFeedback(null);
               }}
               aria-current={activeScreen === 'weights' ? 'page' : undefined}
-              className={`border-b-2 py-1 font-medium transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1B3B5F]/30 ${
+              className={`border-b-2 py-1 font-medium transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2E6F56]/30 ${
                 activeScreen === 'weights'
-                  ? 'border-[#1B3B5F] text-slate-900'
+                  ? 'border-[#2E6F56] text-[#1F4E3C]'
                   : 'border-transparent text-slate-500 hover:text-slate-900'
               }`}
             >
@@ -431,9 +431,9 @@ export default function App() {
                 setFeedback(null);
               }}
               aria-current={activeScreen === 'selection' ? 'page' : undefined}
-              className={`border-b-2 py-1 font-medium transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1B3B5F]/30 ${
+              className={`border-b-2 py-1 font-medium transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2E6F56]/30 ${
                 activeScreen === 'selection'
-                  ? 'border-[#1B3B5F] text-slate-900'
+                  ? 'border-[#2E6F56] text-[#1F4E3C]'
                   : 'border-transparent text-slate-500 hover:text-slate-900'
               }`}
             >
@@ -446,7 +446,7 @@ export default function App() {
               type="button"
               onClick={handleDownloadPdf}
               disabled={isExportingPdf}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-[#1B3B5F] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#152E4A] disabled:cursor-wait disabled:opacity-70 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1B3B5F]/40 focus-visible:ring-offset-1"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[#2E6F56] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#245A45] disabled:cursor-wait disabled:opacity-70 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2E6F56]/40 focus-visible:ring-offset-1"
             >
               {isExportingPdf ? (
                 <Loader2 aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
@@ -460,7 +460,7 @@ export default function App() {
 
         <nav
           aria-label="モバイル用ステップ切り替え"
-          className="flex border-t border-slate-100 px-6 sm:hidden"
+          className="flex border-t border-[#E7EFE9] px-6 sm:hidden"
         >
           <button
             type="button"
@@ -471,7 +471,7 @@ export default function App() {
             aria-current={activeScreen === 'weights' ? 'page' : undefined}
             className={`flex-1 border-b-2 py-2.5 text-center text-xs font-medium whitespace-nowrap ${
               activeScreen === 'weights'
-                ? 'border-[#1B3B5F] text-slate-900'
+                ? 'border-[#2E6F56] text-[#1F4E3C]'
                 : 'border-transparent text-slate-500'
             }`}
           >
@@ -486,7 +486,7 @@ export default function App() {
             aria-current={activeScreen === 'selection' ? 'page' : undefined}
             className={`flex-1 border-b-2 py-2.5 text-center text-xs font-medium whitespace-nowrap ${
               activeScreen === 'selection'
-                ? 'border-[#1B3B5F] text-slate-900'
+                ? 'border-[#2E6F56] text-[#1F4E3C]'
                 : 'border-transparent text-slate-500'
             }`}
           >
@@ -495,9 +495,9 @@ export default function App() {
         </nav>
       </header>
 
-      <div className="border-b border-slate-200/80 bg-[#F6F7F9]">
+      <div className="border-b border-[#D8E4DC] bg-[#ECF3EE]">
         <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3 px-6 py-2.5">
-          <span className="text-xs text-slate-500">
+          <span className="text-xs text-slate-600">
             設定データ（重みづけ・コメント・業界・職種）の保存と復元
           </span>
           <div className="flex items-center gap-2 shrink-0">
@@ -512,17 +512,17 @@ export default function App() {
             <button
               type="button"
               onClick={handleTriggerImport}
-              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 text-xs font-medium text-slate-700 transition-colors hover:border-slate-400 hover:bg-slate-50 hover:text-slate-900 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1B3B5F]/30"
+              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-[#C6D7CC] bg-white px-3 text-xs font-medium text-slate-700 transition-colors hover:border-[#2E6F56]/50 hover:bg-[#F3F8F5] hover:text-slate-900 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2E6F56]/30"
             >
-              <Upload aria-hidden="true" className="h-3.5 w-3.5 text-slate-500" />
+              <Upload aria-hidden="true" className="h-3.5 w-3.5 text-[#2E6F56]" />
               <span>設定をインポート</span>
             </button>
             <button
               type="button"
               onClick={handleExportSettings}
-              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 text-xs font-medium text-slate-700 transition-colors hover:border-slate-400 hover:bg-slate-50 hover:text-slate-900 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1B3B5F]/30"
+              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-[#C6D7CC] bg-white px-3 text-xs font-medium text-slate-700 transition-colors hover:border-[#2E6F56]/50 hover:bg-[#F3F8F5] hover:text-slate-900 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2E6F56]/30"
             >
-              <Download aria-hidden="true" className="h-3.5 w-3.5 text-slate-500" />
+              <Download aria-hidden="true" className="h-3.5 w-3.5 text-[#2E6F56]" />
               <span>設定をエクスポート</span>
             </button>
           </div>
@@ -565,7 +565,7 @@ export default function App() {
 
       <main
         ref={printableAreaRef}
-        className="mx-auto max-w-5xl bg-[#F6F7F9] px-6 pt-8 pb-24 sm:pt-10"
+        className="mx-auto max-w-5xl bg-[#F3F7F4] px-6 pt-8 pb-24 sm:pt-10"
       >
         {activeScreen === 'weights' ? (
           <>
@@ -630,7 +630,7 @@ export default function App() {
             </div>
 
             <div className="mt-8 grid grid-cols-1 items-start gap-8 lg:grid-cols-12">
-              <div className="divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white lg:col-span-8">
+              <div className="divide-y divide-[#D8E4DC] rounded-xl border border-[#D8E4DC] bg-white lg:col-span-8">
                 <IndustrySelectStep
                   industries={INDUSTRIES}
                   selectedIndustryId={selectedIndustryId}

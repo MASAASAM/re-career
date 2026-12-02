@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type ChangeEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
 import {
   CheckCircle2,
   Download,
@@ -19,6 +19,7 @@ import { RoleTagStep } from './components/RoleTagStep';
 import { SelectionSummary } from './components/SelectionSummary';
 import { WeightingStep } from './components/WeightingStep';
 import { WeightingSummary } from './components/WeightingSummary';
+import { ThemeColorPicker } from './components/ThemeColorPicker';
 import {
   GeminiChatWidget,
   type ChatContextSummary,
@@ -28,6 +29,12 @@ import {
   exportSettingsAsJson,
   parseImportedSettingsJson,
 } from './utils/settingsTransfer';
+import {
+  DEFAULT_THEME_COLOR,
+  applyThemeTokensToDocument,
+  isValidHexColor,
+  normalizeHex,
+} from './utils/themeColor';
 
 type ActiveScreen = 'weights' | 'selection';
 
@@ -36,12 +43,92 @@ interface FeedbackBanner {
   message: string;
 }
 
+const THEME_STORAGE_KEY = 'career-step-theme-color';
+const RECENT_COLORS_STORAGE_KEY = 'career-step-recent-theme-colors';
+const MAX_RECENT_COLORS = 6;
+
+function loadStoredThemeColor(): string {
+  try {
+    const saved = window.localStorage.getItem(THEME_STORAGE_KEY);
+    if (saved && isValidHexColor(saved)) {
+      return normalizeHex(saved);
+    }
+  } catch {
+    // Ignore storage access restrictions
+  }
+  return DEFAULT_THEME_COLOR;
+}
+
+function loadStoredRecentColors(initialColor: string): string[] {
+  const base = normalizeHex(initialColor);
+  try {
+    const raw = window.localStorage.getItem(RECENT_COLORS_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as unknown;
+      if (Array.isArray(parsed)) {
+        const cleaned = parsed
+          .filter((item): item is string => typeof item === 'string' && isValidHexColor(item))
+          .map((item) => normalizeHex(item));
+        const unique = Array.from(new Set([base, ...cleaned])).slice(
+          0,
+          MAX_RECENT_COLORS
+        );
+        if (unique.length > 0) return unique;
+      }
+    }
+  } catch {
+    // Ignore storage parse or access failures
+  }
+  return [base];
+}
+
 export default function App() {
   const [activeScreen, setActiveScreen] = useState<ActiveScreen>('weights');
+  const [themeColor, setThemeColor] = useState<string>(() =>
+    loadStoredThemeColor()
+  );
+  const [recentColors, setRecentColors] = useState<string[]>(() =>
+    loadStoredRecentColors(loadStoredThemeColor())
+  );
   const printableAreaRef = useRef<HTMLElement | null>(null);
   const importFileInputRef = useRef<HTMLInputElement | null>(null);
   const [isExportingPdf, setIsExportingPdf] = useState<boolean>(false);
   const [feedback, setFeedback] = useState<FeedbackBanner | null>(null);
+
+  useEffect(() => {
+    applyThemeTokensToDocument(themeColor);
+    try {
+      window.localStorage.setItem(THEME_STORAGE_KEY, themeColor);
+    } catch {
+      // Ignore storage write restrictions
+    }
+  }, [themeColor]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(
+        RECENT_COLORS_STORAGE_KEY,
+        JSON.stringify(recentColors)
+      );
+    } catch {
+      // Ignore storage write restrictions
+    }
+  }, [recentColors]);
+
+  const handleSelectThemeColor = (hex: string) => {
+    const normalized = normalizeHex(hex);
+    setThemeColor(normalized);
+    setRecentColors((prev) =>
+      [normalized, ...prev.filter((item) => item !== normalized)].slice(
+        0,
+        MAX_RECENT_COLORS
+      )
+    );
+  };
+
+  const handleResetThemeColor = () => {
+    handleSelectThemeColor(DEFAULT_THEME_COLOR);
+  };
 
   // Step 1 state: priority weights, must-have flags & comments
   const [criteria, setCriteria] = useState<WeightCriterion[]>(
@@ -308,6 +395,7 @@ export default function App() {
   const handleExportSettings = () => {
     try {
       exportSettingsAsJson({
+        themeColor,
         selectedIndustryId,
         selectedRoles,
         customRolesByIndustry,
@@ -342,6 +430,9 @@ export default function App() {
       const text = await file.text();
       const imported = parseImportedSettingsJson(text);
 
+      if (imported.themeColor) {
+        handleSelectThemeColor(imported.themeColor);
+      }
       setCriteria(imported.criteria);
       setWeights(imported.weights);
       setRequiredCriteriaIds(imported.requiredCriteriaIds);
@@ -398,8 +489,8 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen bg-[#F3F7F4] text-slate-900">
-      <header className="border-b border-[#D8E4DC] bg-white">
+    <div className="min-h-screen bg-[var(--theme-canvas)] text-slate-900">
+      <header className="border-b border-[var(--theme-border)] bg-white">
         <div className="mx-auto flex max-w-5xl items-center justify-between gap-8 px-6 py-4">
           <span className="text-base font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0">
             再就職キャリアステップ
@@ -416,9 +507,9 @@ export default function App() {
                 setFeedback(null);
               }}
               aria-current={activeScreen === 'weights' ? 'page' : undefined}
-              className={`border-b-2 py-1 font-medium transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2E6F56]/30 ${
+              className={`border-b-2 py-1 font-medium transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--theme-ring)] ${
                 activeScreen === 'weights'
-                  ? 'border-[#2E6F56] text-[#1F4E3C]'
+                  ? 'border-[var(--theme-primary)] text-[var(--theme-ink)]'
                   : 'border-transparent text-slate-500 hover:text-slate-900'
               }`}
             >
@@ -431,9 +522,9 @@ export default function App() {
                 setFeedback(null);
               }}
               aria-current={activeScreen === 'selection' ? 'page' : undefined}
-              className={`border-b-2 py-1 font-medium transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2E6F56]/30 ${
+              className={`border-b-2 py-1 font-medium transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--theme-ring)] ${
                 activeScreen === 'selection'
-                  ? 'border-[#2E6F56] text-[#1F4E3C]'
+                  ? 'border-[var(--theme-primary)] text-[var(--theme-ink)]'
                   : 'border-transparent text-slate-500 hover:text-slate-900'
               }`}
             >
@@ -446,7 +537,7 @@ export default function App() {
               type="button"
               onClick={handleDownloadPdf}
               disabled={isExportingPdf}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-[#2E6F56] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#245A45] disabled:cursor-wait disabled:opacity-70 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2E6F56]/40 focus-visible:ring-offset-1"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--theme-primary)] px-4 py-2 text-xs font-semibold text-[var(--theme-on-primary)] transition-colors hover:bg-[var(--theme-primary-hover)] disabled:cursor-wait disabled:opacity-70 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--theme-ring)] focus-visible:ring-offset-1"
             >
               {isExportingPdf ? (
                 <Loader2 aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
@@ -460,7 +551,7 @@ export default function App() {
 
         <nav
           aria-label="モバイル用ステップ切り替え"
-          className="flex border-t border-[#E7EFE9] px-6 sm:hidden"
+          className="flex border-t border-[var(--theme-border-subtle)] px-6 sm:hidden"
         >
           <button
             type="button"
@@ -471,7 +562,7 @@ export default function App() {
             aria-current={activeScreen === 'weights' ? 'page' : undefined}
             className={`flex-1 border-b-2 py-2.5 text-center text-xs font-medium whitespace-nowrap ${
               activeScreen === 'weights'
-                ? 'border-[#2E6F56] text-[#1F4E3C]'
+                ? 'border-[var(--theme-primary)] text-[var(--theme-ink)]'
                 : 'border-transparent text-slate-500'
             }`}
           >
@@ -486,7 +577,7 @@ export default function App() {
             aria-current={activeScreen === 'selection' ? 'page' : undefined}
             className={`flex-1 border-b-2 py-2.5 text-center text-xs font-medium whitespace-nowrap ${
               activeScreen === 'selection'
-                ? 'border-[#2E6F56] text-[#1F4E3C]'
+                ? 'border-[var(--theme-primary)] text-[var(--theme-ink)]'
                 : 'border-transparent text-slate-500'
             }`}
           >
@@ -495,12 +586,22 @@ export default function App() {
         </nav>
       </header>
 
-      <div className="border-b border-[#D8E4DC] bg-[#ECF3EE]">
+      <div className="border-b border-[var(--theme-border)] bg-[var(--theme-surface-sub)]">
         <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3 px-6 py-2.5">
           <span className="text-xs text-slate-600">
-            設定データ（重みづけ・コメント・業界・職種）の保存と復元
+            設定データの保存・復元とテーマカラー調整
           </span>
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <ThemeColorPicker
+              selectedColor={themeColor}
+              recentColors={recentColors}
+              onSelectColor={handleSelectThemeColor}
+              onResetDefault={handleResetThemeColor}
+            />
+            <span
+              aria-hidden="true"
+              className="hidden h-4 w-px bg-[var(--theme-border-control)] sm:inline-block"
+            />
             <input
               ref={importFileInputRef}
               type="file"
@@ -512,17 +613,17 @@ export default function App() {
             <button
               type="button"
               onClick={handleTriggerImport}
-              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-[#C6D7CC] bg-white px-3 text-xs font-medium text-slate-700 transition-colors hover:border-[#2E6F56]/50 hover:bg-[#F3F8F5] hover:text-slate-900 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2E6F56]/30"
+              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-[var(--theme-border-control)] bg-white px-3 text-xs font-medium text-slate-700 transition-colors hover:border-[var(--theme-border-hover)] hover:bg-[var(--theme-surface-soft)] hover:text-slate-900 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--theme-ring)]"
             >
-              <Upload aria-hidden="true" className="h-3.5 w-3.5 text-[#2E6F56]" />
+              <Upload aria-hidden="true" className="h-3.5 w-3.5 text-[var(--theme-ink)]" />
               <span>設定をインポート</span>
             </button>
             <button
               type="button"
               onClick={handleExportSettings}
-              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-[#C6D7CC] bg-white px-3 text-xs font-medium text-slate-700 transition-colors hover:border-[#2E6F56]/50 hover:bg-[#F3F8F5] hover:text-slate-900 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2E6F56]/30"
+              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-[var(--theme-border-control)] bg-white px-3 text-xs font-medium text-slate-700 transition-colors hover:border-[var(--theme-border-hover)] hover:bg-[var(--theme-surface-soft)] hover:text-slate-900 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--theme-ring)]"
             >
-              <Download aria-hidden="true" className="h-3.5 w-3.5 text-[#2E6F56]" />
+              <Download aria-hidden="true" className="h-3.5 w-3.5 text-[var(--theme-ink)]" />
               <span>設定をエクスポート</span>
             </button>
           </div>
@@ -565,7 +666,7 @@ export default function App() {
 
       <main
         ref={printableAreaRef}
-        className="mx-auto max-w-5xl bg-[#F3F7F4] px-6 pt-8 pb-24 sm:pt-10"
+        className="mx-auto max-w-5xl bg-[var(--theme-canvas)] px-6 pt-8 pb-24 sm:pt-10"
       >
         {activeScreen === 'weights' ? (
           <>
@@ -630,7 +731,7 @@ export default function App() {
             </div>
 
             <div className="mt-8 grid grid-cols-1 items-start gap-8 lg:grid-cols-12">
-              <div className="divide-y divide-[#D8E4DC] rounded-xl border border-[#D8E4DC] bg-white lg:col-span-8">
+              <div className="divide-y divide-[var(--theme-border)] rounded-xl border border-[var(--theme-border)] bg-white lg:col-span-8">
                 <IndustrySelectStep
                   industries={INDUSTRIES}
                   selectedIndustryId={selectedIndustryId}

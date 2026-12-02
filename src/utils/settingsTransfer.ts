@@ -5,6 +5,8 @@ import {
   type WeightCriterion,
 } from '../data/weights';
 
+import { isValidHexColor, normalizeHex } from './themeColor';
+
 export interface ExportedCustomCriterion {
   id: string;
   label: string;
@@ -15,6 +17,7 @@ export interface CareerSettingsPayload {
   app: 'reemployment-career-step';
   version: 1;
   exportedAt: string;
+  themeColor?: string;
   selectedIndustryId: string;
   selectedRoles: string[];
   customRolesByIndustry: Record<string, string[]>;
@@ -26,6 +29,7 @@ export interface CareerSettingsPayload {
 }
 
 export interface ImportedCareerSettings {
+  themeColor?: string;
   selectedIndustryId: string;
   selectedRoles: string[];
   customRolesByIndustry: Record<string, string[]>;
@@ -44,6 +48,7 @@ function formatDateStamp(date: Date): string {
 }
 
 export function exportSettingsAsJson(params: {
+  themeColor?: string;
   selectedIndustryId: string;
   selectedRoles: string[];
   customRolesByIndustry: Record<string, string[]>;
@@ -65,6 +70,7 @@ export function exportSettingsAsJson(params: {
     app: 'reemployment-career-step',
     version: 1,
     exportedAt: new Date().toISOString(),
+    themeColor: params.themeColor ? normalizeHex(params.themeColor) : undefined,
     selectedIndustryId: params.selectedIndustryId,
     selectedRoles: params.selectedRoles,
     customRolesByIndustry: params.customRolesByIndustry,
@@ -266,7 +272,13 @@ export function parseImportedSettingsJson(
     }
   }
 
+  const themeColor =
+    typeof parsed.themeColor === 'string' && isValidHexColor(parsed.themeColor)
+      ? normalizeHex(parsed.themeColor)
+      : undefined;
+
   return {
+    themeColor,
     selectedIndustryId,
     selectedRoles,
     customRolesByIndustry,

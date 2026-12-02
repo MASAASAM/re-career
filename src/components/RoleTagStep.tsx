@@ -41,7 +41,7 @@ export function RoleTagStep({
           id="step-roles-heading"
           className="text-lg font-semibold tracking-tight text-slate-900"
         >
-          <span className="mr-2 font-semibold text-[#2E6F56] tabular-nums">03.</span>
+          <span className="mr-2 font-semibold text-[var(--theme-ink)] tabular-nums">03.</span>
           希望する職種を選択
         </h2>
         <div className="flex items-center gap-2 text-xs text-slate-500">
@@ -58,7 +58,7 @@ export function RoleTagStep({
       </div>
 
       {!selectedIndustry ? (
-        <div className="mt-5 rounded-lg border border-dashed border-[#C6D7CC] bg-[#F3F8F5] px-6 py-10 text-center">
+        <div className="mt-5 rounded-lg border border-dashed border-[var(--theme-border-control)] bg-[var(--theme-surface-soft)] px-6 py-10 text-center">
           <p className="text-sm font-medium text-slate-700">
             先にステップ 02 で業界を選択してください
           </p>
@@ -77,7 +77,7 @@ export function RoleTagStep({
                 type="button"
                 onClick={onSelectAllRoles}
                 disabled={allSelected}
-                className="text-[#2E6F56] underline-offset-4 hover:underline disabled:cursor-not-allowed disabled:text-slate-400 disabled:no-underline whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2E6F56]/30 rounded"
+                className="text-[var(--theme-ink)] underline-offset-4 hover:underline disabled:cursor-not-allowed disabled:text-slate-400 disabled:no-underline whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--theme-ring)] rounded"
               >
                 すべて選択
               </button>
@@ -86,7 +86,7 @@ export function RoleTagStep({
                 type="button"
                 onClick={onClearRoles}
                 disabled={selectedRoles.length === 0}
-                className="text-slate-600 underline-offset-4 hover:text-slate-900 hover:underline disabled:cursor-not-allowed disabled:text-slate-400 disabled:no-underline whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2E6F56]/30 rounded"
+                className="text-slate-600 underline-offset-4 hover:text-slate-900 hover:underline disabled:cursor-not-allowed disabled:text-slate-400 disabled:no-underline whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--theme-ring)] rounded"
               >
                 選択を解除
               </button>
@@ -106,10 +106,10 @@ export function RoleTagStep({
                   type="button"
                   aria-pressed={isSelected}
                   onClick={() => onToggleRole(role)}
-                  className={`inline-flex min-h-[42px] items-center gap-2 rounded-lg border px-4 py-2 text-sm font-medium transition-colors duration-150 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2E6F56]/30 focus-visible:ring-offset-1 ${
+                  className={`inline-flex min-h-[42px] items-center gap-2 rounded-lg border px-4 py-2 text-sm font-medium transition-colors duration-150 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--theme-ring)] focus-visible:ring-offset-1 ${
                     isSelected
-                      ? 'border-[#2E6F56] bg-[#2E6F56] text-white hover:bg-[#245A45]'
-                      : 'border-[#C6D7CC] bg-white text-slate-700 hover:border-[#2E6F56]/60 hover:bg-[#F2F7F4] hover:text-slate-900'
+                      ? 'border-[var(--theme-primary)] bg-[var(--theme-primary)] text-[var(--theme-on-primary)] hover:bg-[var(--theme-primary-hover)]'
+                      : 'border-[var(--theme-border-control)] bg-white text-slate-700 hover:border-[var(--theme-border-hover)] hover:bg-[var(--theme-surface-soft)] hover:text-slate-900'
                   }`}
                 >
                   {isSelected ? (
@@ -125,7 +125,7 @@ export function RoleTagStep({
 
           <form
             onSubmit={handleAddSubmit}
-            className="mt-6 border-t border-[#E7EFE9] pt-5"
+            className="mt-6 border-t border-[var(--theme-border-subtle)] pt-5"
           >
             <label
               htmlFor="custom-role-input"
@@ -141,12 +141,12 @@ export function RoleTagStep({
                 onChange={(e) => setCustomRoleInput(e.target.value)}
                 placeholder="例：データ入力、営業企画 など"
                 maxLength={40}
-                className="h-11 flex-1 rounded-lg border border-[#C6D7CC] bg-white px-3.5 text-sm text-slate-900 placeholder:text-slate-400 transition-colors hover:border-[#9EB9A8] focus:border-[#2E6F56] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#2E6F56]/25"
+                className="h-11 flex-1 rounded-lg border border-[var(--theme-border-control)] bg-white px-3.5 text-sm text-slate-900 placeholder:text-slate-400 transition-colors hover:border-[var(--theme-border-hover)] focus:border-[var(--theme-primary)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--theme-ring)]"
               />
               <button
                 type="submit"
                 disabled={!customRoleInput.trim()}
-                className="inline-flex h-11 items-center justify-center gap-1.5 rounded-lg border border-[#C6D7CC] bg-white px-4 text-sm font-medium text-slate-800 transition-colors hover:border-[#2E6F56]/60 hover:bg-[#F2F7F4] disabled:cursor-not-allowed disabled:opacity-50 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2E6F56]/30"
+                className="inline-flex h-11 items-center justify-center gap-1.5 rounded-lg border border-[var(--theme-border-control)] bg-white px-4 text-sm font-medium text-slate-800 transition-colors hover:border-[var(--theme-border-hover)] hover:bg-[var(--theme-surface-soft)] disabled:cursor-not-allowed disabled:opacity-50 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--theme-ring)]"
               >
                 <Plus aria-hidden="true" className="h-4 w-4" />
                 <span>タグを追加</span>

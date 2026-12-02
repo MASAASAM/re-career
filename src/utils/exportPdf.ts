@@ -16,6 +16,11 @@ export async function exportElementToA4Pdf(
   element: HTMLElement,
   filePrefix: string
 ): Promise<void> {
+  const computedCanvas =
+    getComputedStyle(document.documentElement)
+      .getPropertyValue('--theme-canvas')
+      .trim() || '#F3F7F4';
+
   const height = Math.max(1, element.scrollHeight);
   const safePixelRatio = Math.max(
     1,
@@ -23,7 +28,7 @@ export async function exportElementToA4Pdf(
   );
 
   const canvas = await toCanvas(element, {
-    backgroundColor: '#F3F7F4',
+    backgroundColor: computedCanvas,
     pixelRatio: safePixelRatio,
     cacheBust: true,
     skipFonts: true,
@@ -63,7 +68,7 @@ export async function exportElementToA4Pdf(
       throw new Error('Canvas context could not be initialized.');
     }
 
-    ctx.fillStyle = '#F3F7F4';
+    ctx.fillStyle = computedCanvas;
     ctx.fillRect(0, 0, sliceCanvas.width, sliceCanvas.height);
     ctx.drawImage(
       canvas,

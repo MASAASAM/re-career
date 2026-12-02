@@ -124,9 +124,9 @@ export function WeightingSummary({
   return (
     <aside
       aria-labelledby="weighting-summary-heading"
-      className="rounded-xl border border-[#D8E4DC] bg-white p-6 lg:sticky lg:top-8"
+      className="rounded-xl border border-[var(--theme-border)] bg-white p-6 lg:sticky lg:top-8"
     >
-      <div className="flex items-baseline justify-between gap-2 border-b border-[#D8E4DC] pb-4">
+      <div className="flex items-baseline justify-between gap-2 border-b border-[var(--theme-border)] pb-4">
         <h2
           id="weighting-summary-heading"
           className="text-base font-semibold tracking-tight text-slate-900"
@@ -138,7 +138,7 @@ export function WeightingSummary({
         </span>
       </div>
 
-      <div className="mt-5 border-b border-[#E7EFE9] pb-5">
+      <div className="mt-5 border-b border-[var(--theme-border-subtle)] pb-5">
         <div className="flex items-baseline justify-between gap-2">
           <h3 className="text-xs font-semibold text-rose-800">
             必須条件（絶対に外せない項目）
@@ -185,7 +185,7 @@ export function WeightingSummary({
       </div>
 
       {unneededItems.length > 0 && (
-        <div className="mt-5 border-b border-[#E7EFE9] pb-5">
+        <div className="mt-5 border-b border-[var(--theme-border-subtle)] pb-5">
           <div className="flex items-baseline justify-between gap-2">
             <h3 className="text-xs font-semibold text-slate-600">
               不要条件（必要としない項目）
@@ -226,7 +226,7 @@ export function WeightingSummary({
         </div>
       )}
 
-      <div className="mt-5 border-b border-[#E7EFE9] pb-5">
+      <div className="mt-5 border-b border-[var(--theme-border-subtle)] pb-5">
         <div className="flex items-baseline justify-between gap-2">
           <h3 className="text-xs font-medium text-slate-500">
             カテゴリ別の重視傾向
@@ -255,9 +255,9 @@ export function WeightingSummary({
                     <span>{category.percentage.toFixed(1)}%</span>
                   </span>
                 </div>
-                <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-[#E6EFE9]">
+                <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-[var(--theme-surface-tray)]">
                   <div
-                    className="h-full rounded-full bg-[#2E6F56] transition-all duration-150"
+                    className="h-full rounded-full bg-[var(--theme-primary)] transition-all duration-150"
                     style={{
                       width: `${Math.min(100, (category.averageScore / 10) * 100)}%`,
                     }}
@@ -331,7 +331,7 @@ export function WeightingSummary({
                 type="button"
                 data-pdf-ignore="true"
                 onClick={() => setShowAllRankings((prev) => !prev)}
-                className="mt-3 inline-flex items-center gap-1 text-xs font-medium text-[#2E6F56] underline-offset-4 hover:underline whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2E6F56]/30 rounded"
+                className="mt-3 inline-flex items-center gap-1 text-xs font-medium text-[var(--theme-ink)] underline-offset-4 hover:underline whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--theme-ring)] rounded"
               >
                 {showAllRankings ? (
                   <>
@@ -351,7 +351,7 @@ export function WeightingSummary({
       </div>
 
       {selectedIndustry && (
-        <div className="mt-5 border-t border-[#E7EFE9] pt-5">
+        <div className="mt-5 border-t border-[var(--theme-border-subtle)] pt-5">
           <div className="flex items-baseline justify-between gap-2">
             <span className="text-xs font-medium text-slate-500">
               02–03. 選択中の業界・職種
@@ -360,7 +360,7 @@ export function WeightingSummary({
               type="button"
               data-pdf-ignore="true"
               onClick={onProceedToSelection}
-              className="text-xs font-medium text-[#2E6F56] underline-offset-4 hover:underline whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2E6F56]/30 rounded"
+              className="text-xs font-medium text-[var(--theme-ink)] underline-offset-4 hover:underline whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--theme-ring)] rounded"
             >
               編集する
             </button>
@@ -378,13 +378,13 @@ export function WeightingSummary({
 
       <div
         data-pdf-ignore="true"
-        className="mt-6 space-y-2.5 border-t border-[#D8E4DC] pt-5"
+        className="mt-6 space-y-2.5 border-t border-[var(--theme-border)] pt-5"
       >
         <button
           type="button"
           onClick={onProceedToSelection}
           disabled={!canProceed}
-          className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-[#2E6F56] px-5 text-sm font-semibold text-white transition-colors hover:bg-[#245A45] disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-500 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2E6F56]/40 focus-visible:ring-offset-1"
+          className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-[var(--theme-primary)] px-5 text-sm font-semibold text-[var(--theme-on-primary)] transition-colors hover:bg-[var(--theme-primary-hover)] disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-500 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--theme-ring)] focus-visible:ring-offset-1"
         >
           <span>次へ：業界・職種の選択</span>
           <ArrowRight aria-hidden="true" className="h-4 w-4" />
@@ -393,7 +393,7 @@ export function WeightingSummary({
         <button
           type="button"
           onClick={onResetWeights}
-          className="inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-lg border border-[#C6D7CC] bg-white px-4 text-xs font-medium text-slate-600 transition-colors hover:border-[#2E6F56]/50 hover:bg-[#F3F8F5] hover:text-slate-900 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2E6F56]/30"
+          className="inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-lg border border-[var(--theme-border-control)] bg-white px-4 text-xs font-medium text-slate-600 transition-colors hover:border-[var(--theme-border-hover)] hover:bg-[var(--theme-surface-soft)] hover:text-slate-900 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--theme-ring)]"
         >
           <RotateCcw aria-hidden="true" className="h-3.5 w-3.5" />
           <span>重み・必須/不要・コメントを初期化</span>

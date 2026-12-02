@@ -1,0 +1,6 @@
+{
+  "name": "再就職キャリアステップ",
+  "description": "再就職を目指す方向けに、希望する業界と職種（複数選択）を整理・設定するアプリです。",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

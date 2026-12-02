@@ -394,7 +394,8 @@ export default function App() {
 
   const handleExportSettings = () => {
     try {
-      exportSettingsAsJson({
+      const filename = exportSettingsAsJson({
+        activeScreen,
         themeColor,
         selectedIndustryId,
         selectedRoles,
@@ -407,7 +408,7 @@ export default function App() {
       });
       setFeedback({
         type: 'success',
-        message: '設定ファイル（JSON）をエクスポートしました。',
+        message: `設定ファイル（${filename}）をエクスポートしました。`,
       });
     } catch {
       setFeedback({
@@ -430,6 +431,9 @@ export default function App() {
       const text = await file.text();
       const imported = parseImportedSettingsJson(text);
 
+      if (imported.screenId) {
+        setActiveScreen(imported.screenId);
+      }
       if (imported.themeColor) {
         handleSelectThemeColor(imported.themeColor);
       }

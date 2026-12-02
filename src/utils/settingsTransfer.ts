@@ -7,6 +7,12 @@ import {
 
 import { isValidHexColor, normalizeHex } from './themeColor';
 
+export type SettingsScreenId = 'weights' | 'selection';
+
+export function getSettingsScreenName(screenId: SettingsScreenId): string {
+  return screenId === 'weights' ? '条件の重みづけ' : '業界・職種';
+}
+
 export interface ExportedCustomCriterion {
   id: string;
   label: string;
@@ -17,6 +23,8 @@ export interface CareerSettingsPayload {
   app: 'reemployment-career-step';
   version: 1;
   exportedAt: string;
+  screenId?: SettingsScreenId;
+  screenName?: string;
   themeColor?: string;
   selectedIndustryId: string;
   selectedRoles: string[];
@@ -29,6 +37,8 @@ export interface CareerSettingsPayload {
 }
 
 export interface ImportedCareerSettings {
+  screenId?: SettingsScreenId;
+  screenName?: string;
   themeColor?: string;
   selectedIndustryId: string;
   selectedRoles: string[];
@@ -48,6 +58,7 @@ function formatDateStamp(date: Date): string {
 }
 
 export function exportSettingsAsJson(params: {
+  activeScreen: SettingsScreenId;
   themeColor?: string;
   selectedIndustryId: string;
   selectedRoles: string[];
@@ -57,7 +68,8 @@ export function exportSettingsAsJson(params: {
   requiredCriteriaIds: string[];
   unneededCriteriaIds: string[];
   comments: Record<string, string>;
-}): void {
+}): string {
+  const screenName = getSettingsScreenName(params.activeScreen);
   const customCriteria: ExportedCustomCriterion[] = params.criteria
     .filter((item) => item.isCustom)
     .map((item) => ({
@@ -70,6 +82,8 @@ export function exportSettingsAsJson(params: {
     app: 'reemployment-career-step',
     version: 1,
     exportedAt: new Date().toISOString(),
+    screenId: params.activeScreen,
+    screenName,
     themeColor: params.themeColor ? normalizeHex(params.themeColor) : undefined,
     selectedIndustryId: params.selectedIndustryId,
     selectedRoles: params.selectedRoles,
@@ -86,14 +100,17 @@ export function exportSettingsAsJson(params: {
     type: 'application/json;charset=utf-8',
   });
   const url = URL.createObjectURL(blob);
+  const filename = `再就職キャリア設定_${screenName}_${formatDateStamp(new Date())}.json`;
 
   const link = document.createElement('a');
   link.href = url;
-  link.download = `再就職キャリア設定_${formatDateStamp(new Date())}.json`;
+  link.download = filename;
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
   URL.revokeObjectURL(url);
+
+  return filename;
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -272,12 +289,24 @@ export function parseImportedSettingsJson(
     }
   }
 
+  let screenId: SettingsScreenId | undefined;
+  if (parsed.screenId === 'weights' || parsed.screenId === 'selection') {
+    screenId = parsed.screenId;
+  } else if (parsed.screenName === '条件の重みづけ') {
+    screenId = 'weights';
+  } else if (parsed.screenName === '業界・職種') {
+    screenId = 'selection';
+  }
+  const screenName = screenId ? getSettingsScreenName(screenId) : undefined;
+
   const themeColor =
     typeof parsed.themeColor === 'string' && isValidHexColor(parsed.themeColor)
       ? normalizeHex(parsed.themeColor)
       : undefined;
 
   return {
+    screenId,
+    screenName,
     themeColor,
     selectedIndustryId,
     selectedRoles,

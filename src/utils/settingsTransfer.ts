@@ -5,12 +5,19 @@ import {
   type WeightCriterion,
 } from '../data/weights';
 
+import {
+  isValidCompanyStatus,
+  type CustomCompanyField,
+  type TargetCompany,
+} from '../data/companies';
 import { isValidHexColor, normalizeHex } from './themeColor';
 
-export type SettingsScreenId = 'weights' | 'selection';
+export type SettingsScreenId = 'weights' | 'selection' | 'companies';
 
 export function getSettingsScreenName(screenId: SettingsScreenId): string {
-  return screenId === 'weights' ? '条件の重みづけ' : '業界・職種';
+  if (screenId === 'weights') return '条件の重みづけ';
+  if (screenId === 'selection') return '業界・職種';
+  return '応募企業の準備';
 }
 
 export interface ExportedCustomCriterion {
@@ -34,6 +41,7 @@ export interface CareerSettingsPayload {
   requiredCriteriaIds: string[];
   unneededCriteriaIds: string[];
   comments: Record<string, string>;
+  companies?: TargetCompany[];
 }
 
 export interface ImportedCareerSettings {
@@ -48,6 +56,7 @@ export interface ImportedCareerSettings {
   requiredCriteriaIds: string[];
   unneededCriteriaIds: string[];
   comments: Record<string, string>;
+  companies?: TargetCompany[];
 }
 
 function formatDateStamp(date: Date): string {
@@ -68,6 +77,7 @@ export function exportSettingsAsJson(params: {
   requiredCriteriaIds: string[];
   unneededCriteriaIds: string[];
   comments: Record<string, string>;
+  companies?: TargetCompany[];
 }): string {
   const screenName = getSettingsScreenName(params.activeScreen);
   const customCriteria: ExportedCustomCriterion[] = params.criteria
@@ -93,6 +103,7 @@ export function exportSettingsAsJson(params: {
     requiredCriteriaIds: params.requiredCriteriaIds,
     unneededCriteriaIds: params.unneededCriteriaIds,
     comments: params.comments,
+    companies: params.companies,
   };
 
   const jsonString = JSON.stringify(payload, null, 2);
@@ -136,7 +147,8 @@ export function parseImportedSettingsJson(
   const hasExpectedShape =
     parsed.app === 'reemployment-career-step' ||
     'weights' in parsed ||
-    'selectedIndustryId' in parsed;
+    'selectedIndustryId' in parsed ||
+    'companies' in parsed;
 
   if (!hasExpectedShape) {
     throw new Error(
@@ -290,12 +302,18 @@ export function parseImportedSettingsJson(
   }
 
   let screenId: SettingsScreenId | undefined;
-  if (parsed.screenId === 'weights' || parsed.screenId === 'selection') {
+  if (
+    parsed.screenId === 'weights' ||
+    parsed.screenId === 'selection' ||
+    parsed.screenId === 'companies'
+  ) {
     screenId = parsed.screenId;
   } else if (parsed.screenName === '条件の重みづけ') {
     screenId = 'weights';
   } else if (parsed.screenName === '業界・職種') {
     screenId = 'selection';
+  } else if (parsed.screenName === '応募企業の準備') {
+    screenId = 'companies';
   }
   const screenName = screenId ? getSettingsScreenName(screenId) : undefined;
 
@@ -303,6 +321,86 @@ export function parseImportedSettingsJson(
     typeof parsed.themeColor === 'string' && isValidHexColor(parsed.themeColor)
       ? normalizeHex(parsed.themeColor)
       : undefined;
+
+  let companies: TargetCompany[] | undefined;
+  if (Array.isArray(parsed.companies)) {
+    companies = [];
+    const seenCompanyIds = new Set<string>();
+    for (let i = 0; i < parsed.companies.length && companies.length < 50; i += 1) {
+      const rawCompany = parsed.companies[i];
+      if (!isPlainObject(rawCompany)) continue;
+
+      const rawId =
+        typeof rawCompany.id === 'string' && rawCompany.id.trim().length > 0
+          ? rawCompany.id.trim().slice(0, 60)
+          : `company-import-${i + 1}`;
+      const id = seenCompanyIds.has(rawId) ? `${rawId}-${i + 1}` : rawId;
+      seenCompanyIds.add(id);
+
+      const customFields: CustomCompanyField[] = [];
+      if (Array.isArray(rawCompany.customFields)) {
+        const seenFieldIds = new Set<string>();
+        for (
+          let j = 0;
+          j < rawCompany.customFields.length && customFields.length < 25;
+          j += 1
+        ) {
+          const rawField = rawCompany.customFields[j];
+          if (!isPlainObject(rawField)) continue;
+          const label =
+            typeof rawField.label === 'string'
+              ? rawField.label.trim().slice(0, 40)
+              : '';
+          if (!label) continue;
+          const fieldRawId =
+            typeof rawField.id === 'string' && rawField.id.trim().length > 0
+              ? rawField.id.trim().slice(0, 60)
+              : `field-${i + 1}-${j + 1}`;
+          const fieldId = seenFieldIds.has(fieldRawId)
+            ? `${fieldRawId}-${j + 1}`
+            : fieldRawId;
+          seenFieldIds.add(fieldId);
+          const value =
+            typeof rawField.value === 'string'
+              ? rawField.value.slice(0, 600)
+              : '';
+          customFields.push({ id: fieldId, label, value });
+        }
+      }
+
+      companies.push({
+        id,
+        name:
+          typeof rawCompany.name === 'string'
+            ? rawCompany.name.slice(0, 100)
+            : '',
+        url:
+          typeof rawCompany.url === 'string'
+            ? rawCompany.url.slice(0, 300)
+            : '',
+        desiredRole:
+          typeof rawCompany.desiredRole === 'string'
+            ? rawCompany.desiredRole.slice(0, 80)
+            : '',
+        status: isValidCompanyStatus(rawCompany.status)
+          ? rawCompany.status
+          : 'researching',
+        conditions:
+          typeof rawCompany.conditions === 'string'
+            ? rawCompany.conditions.slice(0, 600)
+            : '',
+        appealPoints:
+          typeof rawCompany.appealPoints === 'string'
+            ? rawCompany.appealPoints.slice(0, 800)
+            : '',
+        questionsToAsk:
+          typeof rawCompany.questionsToAsk === 'string'
+            ? rawCompany.questionsToAsk.slice(0, 600)
+            : '',
+        customFields,
+      });
+    }
+  }
 
   return {
     screenId,
@@ -316,5 +414,6 @@ export function parseImportedSettingsJson(
     requiredCriteriaIds,
     unneededCriteriaIds,
     comments,
+    companies,
   };
 }

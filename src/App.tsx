@@ -9,6 +9,11 @@ import {
 } from 'lucide-react';
 import { INDUSTRIES } from './data/industries';
 import {
+  createEmptyCompany,
+  getCompanyStatusLabel,
+  type TargetCompany,
+} from './data/companies';
+import {
   DEFAULT_WEIGHT_CRITERIA,
   INITIAL_WEIGHTS,
   WEIGHT_CATEGORIES,
@@ -19,6 +24,8 @@ import { RoleTagStep } from './components/RoleTagStep';
 import { SelectionSummary } from './components/SelectionSummary';
 import { WeightingStep } from './components/WeightingStep';
 import { WeightingSummary } from './components/WeightingSummary';
+import { CompanyPrepStep } from './components/CompanyPrepStep';
+import { CompanyPrepSummary } from './components/CompanyPrepSummary';
 import { ThemeColorPicker } from './components/ThemeColorPicker';
 import {
   GeminiChatWidget,
@@ -28,6 +35,7 @@ import { exportElementToA4Pdf } from './utils/exportPdf';
 import {
   exportSettingsAsJson,
   parseImportedSettingsJson,
+  type SettingsScreenId,
 } from './utils/settingsTransfer';
 import {
   DEFAULT_THEME_COLOR,
@@ -35,8 +43,15 @@ import {
   isValidHexColor,
   normalizeHex,
 } from './utils/themeColor';
+import {
+  buildPersistedCareerState,
+  fetchCareerStateFromServer,
+  hydrateCareerState,
+  saveCareerStateToServer,
+  type PersistedCareerStatePayload,
+} from './utils/careerStateApi';
 
-type ActiveScreen = 'weights' | 'selection';
+type ActiveScreen = SettingsScreenId;
 
 interface FeedbackBanner {
   type: 'success' | 'error';
@@ -148,6 +163,162 @@ export default function App() {
   const [isSelectionConfirmed, setIsSelectionConfirmed] =
     useState<boolean>(false);
 
+  // Step 4 state: target companies & interview preparation
+  const [companies, setCompanies] = useState<TargetCompany[]>(() => [
+    createEmptyCompany('', 'initial-1'),
+  ]);
+
+  // Local SQLite persistence refs
+  const hasHydratedRef = useRef<boolean>(false);
+  const sqliteEnabledRef = useRef<boolean>(false);
+  const skipNextAutoSaveRef = useRef<boolean>(false);
+  const autoSaveTimerRef = useRef<number | null>(null);
+  const latestPayloadRef = useRef<PersistedCareerStatePayload | null>(null);
+
+  const persistedPayload = useMemo(
+    () =>
+      buildPersistedCareerState({
+        activeScreen,
+        themeColor,
+        selectedIndustryId,
+        selectedRoles,
+        customRolesByIndustry,
+        isSelectionConfirmed,
+        criteria,
+        weights,
+        requiredCriteriaIds,
+        unneededCriteriaIds,
+        comments,
+        companies,
+      }),
+    [
+      activeScreen,
+      themeColor,
+      selectedIndustryId,
+      selectedRoles,
+      customRolesByIndustry,
+      isSelectionConfirmed,
+      criteria,
+      weights,
+      requiredCriteriaIds,
+      unneededCriteriaIds,
+      comments,
+      companies,
+    ]
+  );
+
+  latestPayloadRef.current = persistedPayload;
+
+  // Hydrate saved state from local SQLite database on startup
+  useEffect(() => {
+    let isMounted = true;
+
+    const loadInitialState = async () => {
+      try {
+        const result = await fetchCareerStateFromServer();
+        if (!isMounted) return;
+        sqliteEnabledRef.current = result.sqliteEnabled;
+
+        if (result.sqliteEnabled && result.state) {
+          const hydrated = hydrateCareerState(result.state);
+          skipNextAutoSaveRef.current = true;
+          setActiveScreen(hydrated.activeScreen);
+          setThemeColor(hydrated.themeColor);
+          setRecentColors((prev) =>
+            [
+              hydrated.themeColor,
+              ...prev.filter((item) => item !== hydrated.themeColor),
+            ].slice(0, MAX_RECENT_COLORS)
+          );
+          setCriteria(hydrated.criteria);
+          setWeights(hydrated.weights);
+          setRequiredCriteriaIds(hydrated.requiredCriteriaIds);
+          setUnneededCriteriaIds(hydrated.unneededCriteriaIds);
+          setComments(hydrated.comments);
+          setSelectedIndustryId(hydrated.selectedIndustryId);
+          setCustomRolesByIndustry(hydrated.customRolesByIndustry);
+          setSelectedRoles(hydrated.selectedRoles);
+          setIsSelectionConfirmed(hydrated.isSelectionConfirmed);
+          setCompanies(hydrated.companies);
+        }
+      } catch {
+        // Fallback silently to in-memory state if backend DB is unreachable
+      } finally {
+        if (isMounted) {
+          hasHydratedRef.current = true;
+        }
+      }
+    };
+
+    void loadInitialState();
+
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
+  // Debounced auto-save to local SQLite on edits
+  useEffect(() => {
+    if (!hasHydratedRef.current || !sqliteEnabledRef.current) {
+      return;
+    }
+
+    if (skipNextAutoSaveRef.current) {
+      skipNextAutoSaveRef.current = false;
+      return;
+    }
+
+    if (autoSaveTimerRef.current !== null) {
+      window.clearTimeout(autoSaveTimerRef.current);
+    }
+
+    autoSaveTimerRef.current = window.setTimeout(() => {
+      autoSaveTimerRef.current = null;
+      void saveCareerStateToServer(persistedPayload).catch(() => {
+        // Keep editing uninterrupted if transient save fails
+      });
+    }, 500);
+
+    return () => {
+      if (autoSaveTimerRef.current !== null) {
+        window.clearTimeout(autoSaveTimerRef.current);
+        autoSaveTimerRef.current = null;
+      }
+    };
+  }, [persistedPayload]);
+
+  // Flush any pending debounced save when closing or switching away from the tab
+  useEffect(() => {
+    const flushPendingSave = () => {
+      if (
+        autoSaveTimerRef.current !== null &&
+        sqliteEnabledRef.current &&
+        latestPayloadRef.current
+      ) {
+        window.clearTimeout(autoSaveTimerRef.current);
+        autoSaveTimerRef.current = null;
+        void saveCareerStateToServer(latestPayloadRef.current, {
+          keepalive: true,
+        }).catch(() => {
+          // Ignore flush errors on page unload
+        });
+      }
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        flushPendingSave();
+      }
+    };
+
+    window.addEventListener('beforeunload', flushPendingSave);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      window.removeEventListener('beforeunload', flushPendingSave);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, []);
+
   const selectedIndustry = useMemo(
     () => INDUSTRIES.find((industry) => industry.id === selectedIndustryId),
     [selectedIndustryId]
@@ -185,6 +356,13 @@ export default function App() {
 
   const topCategoryLabel = scoredCategories[0]?.label;
 
+  const requiredCriteriaLabels = useMemo(() => {
+    const requiredSet = new Set(requiredCriteriaIds);
+    return criteria
+      .filter((item) => requiredSet.has(item.id))
+      .map((item) => item.label);
+  }, [criteria, requiredCriteriaIds]);
+
   const chatContext = useMemo<ChatContextSummary>(() => {
     const requiredSet = new Set(requiredCriteriaIds);
     const unneededSet = new Set(unneededCriteriaIds);
@@ -213,6 +391,17 @@ export default function App() {
       .sort((a, b) => b.score - a.score)
       .slice(0, 8);
 
+    const targetCompanies = companies
+      .filter((company) => company.name.trim().length > 0)
+      .slice(0, 8)
+      .map((company) => ({
+        name: company.name.trim(),
+        desiredRole: company.desiredRole.trim() || undefined,
+        status: getCompanyStatusLabel(company.status),
+        conditions: company.conditions.trim() || undefined,
+        appealPoints: company.appealPoints.trim() || undefined,
+      }));
+
     return {
       activeScreen,
       selectedIndustryName: selectedIndustry?.name,
@@ -221,10 +410,12 @@ export default function App() {
       unneededCriteria,
       topCategories: scoredCategories.slice(0, 4),
       topCriteria,
+      targetCompanies,
     };
   }, [
     activeScreen,
     comments,
+    companies,
     criteria,
     requiredCriteriaIds,
     unneededCriteriaIds,
@@ -392,6 +583,94 @@ export default function App() {
     setComments({});
   };
 
+  const handleAddCompany = () => {
+    const defaultRole = selectedRoles[0] ?? '';
+    const newCompany = createEmptyCompany(defaultRole);
+    setCompanies((prev) => [...prev, newCompany]);
+    window.setTimeout(() => {
+      document
+        .getElementById(`company-card-${newCompany.id}`)
+        ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 60);
+  };
+
+  const handleUpdateCompany = (
+    companyId: string,
+    patch: Partial<Omit<TargetCompany, 'id' | 'customFields'>>
+  ) => {
+    setCompanies((prev) =>
+      prev.map((company) =>
+        company.id === companyId ? { ...company, ...patch } : company
+      )
+    );
+  };
+
+  const handleRemoveCompany = (companyId: string) => {
+    setCompanies((prev) => prev.filter((company) => company.id !== companyId));
+  };
+
+  const handleAddCompanyCustomField = (companyId: string, label: string) => {
+    const trimmed = label.trim().slice(0, 40);
+    if (!trimmed) return;
+    const fieldId = `field-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    setCompanies((prev) =>
+      prev.map((company) =>
+        company.id === companyId
+          ? {
+              ...company,
+              customFields: [
+                ...company.customFields,
+                { id: fieldId, label: trimmed, value: '' },
+              ],
+            }
+          : company
+      )
+    );
+  };
+
+  const handleUpdateCompanyCustomField = (
+    companyId: string,
+    fieldId: string,
+    patch: { label?: string; value?: string }
+  ) => {
+    setCompanies((prev) =>
+      prev.map((company) =>
+        company.id === companyId
+          ? {
+              ...company,
+              customFields: company.customFields.map((field) =>
+                field.id === fieldId ? { ...field, ...patch } : field
+              ),
+            }
+          : company
+      )
+    );
+  };
+
+  const handleRemoveCompanyCustomField = (
+    companyId: string,
+    fieldId: string
+  ) => {
+    setCompanies((prev) =>
+      prev.map((company) =>
+        company.id === companyId
+          ? {
+              ...company,
+              customFields: company.customFields.filter(
+                (field) => field.id !== fieldId
+              ),
+            }
+          : company
+      )
+    );
+  };
+
+  const handleJumpToCompany = (companyId: string) => {
+    document
+      .getElementById(`company-card-${companyId}`)
+      ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
   const handleExportSettings = () => {
     try {
       const filename = exportSettingsAsJson({
@@ -405,6 +684,7 @@ export default function App() {
         requiredCriteriaIds,
         unneededCriteriaIds,
         comments,
+        companies,
       });
       setFeedback({
         type: 'success',
@@ -431,11 +711,24 @@ export default function App() {
       const text = await file.text();
       const imported = parseImportedSettingsJson(text);
 
+      const nextActiveScreen = imported.screenId ?? activeScreen;
+      const nextThemeColor = imported.themeColor
+        ? normalizeHex(imported.themeColor)
+        : themeColor;
+      const nextCompanies = imported.companies ?? companies;
+
+      // Cancel any queued debounced save and skip the post-render auto-save
+      if (autoSaveTimerRef.current !== null) {
+        window.clearTimeout(autoSaveTimerRef.current);
+        autoSaveTimerRef.current = null;
+      }
+      skipNextAutoSaveRef.current = true;
+
       if (imported.screenId) {
-        setActiveScreen(imported.screenId);
+        setActiveScreen(nextActiveScreen);
       }
       if (imported.themeColor) {
-        handleSelectThemeColor(imported.themeColor);
+        handleSelectThemeColor(nextThemeColor);
       }
       setCriteria(imported.criteria);
       setWeights(imported.weights);
@@ -445,19 +738,73 @@ export default function App() {
       setSelectedIndustryId(imported.selectedIndustryId);
       setCustomRolesByIndustry(imported.customRolesByIndustry);
       setSelectedRoles(imported.selectedRoles);
+      if (imported.companies) {
+        setCompanies(nextCompanies);
+      }
       setIsSelectionConfirmed(false);
+
+      const nextPayload = buildPersistedCareerState({
+        activeScreen: nextActiveScreen,
+        themeColor: nextThemeColor,
+        selectedIndustryId: imported.selectedIndustryId,
+        selectedRoles: imported.selectedRoles,
+        customRolesByIndustry: imported.customRolesByIndustry,
+        isSelectionConfirmed: false,
+        criteria: imported.criteria,
+        weights: imported.weights,
+        requiredCriteriaIds: imported.requiredCriteriaIds,
+        unneededCriteriaIds: imported.unneededCriteriaIds,
+        comments: imported.comments,
+        companies: nextCompanies,
+      });
+
+      let savedToDb = false;
+      let dbSaveError: string | null = null;
+      try {
+        const result = await saveCareerStateToServer(nextPayload);
+        sqliteEnabledRef.current = result.sqliteEnabled;
+        savedToDb = result.sqliteEnabled && result.saved;
+      } catch (err) {
+        dbSaveError =
+          err instanceof Error
+            ? err.message
+            : 'ローカルデータベースへの即時反映に失敗しました。';
+      }
 
       const importedIndustry = INDUSTRIES.find(
         (item) => item.id === imported.selectedIndustryId
       );
-      const summaryDetail = importedIndustry
-        ? `（業界：${importedIndustry.name}・職種 ${imported.selectedRoles.length} 件）`
-        : '（重みづけ・コメントを反映）';
+      const companyCount = imported.companies?.length ?? 0;
+      const summaryParts: string[] = [];
+      if (importedIndustry) {
+        summaryParts.push(
+          `業界：${importedIndustry.name}・職種 ${imported.selectedRoles.length} 件`
+        );
+      }
+      if (companyCount > 0) {
+        summaryParts.push(`応募企業 ${companyCount} 社`);
+      }
+      const summaryDetail =
+        summaryParts.length > 0
+          ? `（${summaryParts.join(' / ')}）`
+          : '（重みづけ・コメントを反映）';
 
-      setFeedback({
-        type: 'success',
-        message: `設定ファイルをインポートしました${summaryDetail}。`,
-      });
+      if (dbSaveError) {
+        setFeedback({
+          type: 'error',
+          message: `設定ファイルを画面に読み込みましたが、データベースへの保存に失敗しました（${dbSaveError}）。`,
+        });
+      } else if (savedToDb) {
+        setFeedback({
+          type: 'success',
+          message: `設定ファイルをインポートし、ローカルデータベースに即時反映しました${summaryDetail}。`,
+        });
+      } else {
+        setFeedback({
+          type: 'success',
+          message: `設定ファイルをインポートしました${summaryDetail}。`,
+        });
+      }
     } catch (error) {
       setFeedback({
         type: 'error',
@@ -480,7 +827,9 @@ export default function App() {
       const prefix =
         activeScreen === 'weights'
           ? '再就職_01_条件の重みづけ'
-          : '再就職_02-03_業界・職種選択';
+          : activeScreen === 'selection'
+            ? '再就職_02-03_業界・職種選択'
+            : '再就職_04_応募企業の準備';
       await exportElementToA4Pdf(target, prefix);
     } catch {
       setFeedback({
@@ -534,6 +883,21 @@ export default function App() {
             >
               02–03. 業界・職種
             </button>
+            <button
+              type="button"
+              onClick={() => {
+                setActiveScreen('companies');
+                setFeedback(null);
+              }}
+              aria-current={activeScreen === 'companies' ? 'page' : undefined}
+              className={`border-b-2 py-1 font-medium transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--theme-ring)] ${
+                activeScreen === 'companies'
+                  ? 'border-[var(--theme-primary)] text-[var(--theme-ink)]'
+                  : 'border-transparent text-slate-500 hover:text-slate-900'
+              }`}
+            >
+              04. 応募企業の準備
+            </button>
           </nav>
 
           <div className="shrink-0">
@@ -555,7 +919,7 @@ export default function App() {
 
         <nav
           aria-label="モバイル用ステップ切り替え"
-          className="flex border-t border-[var(--theme-border-subtle)] px-6 sm:hidden"
+          className="flex border-t border-[var(--theme-border-subtle)] px-4 sm:hidden"
         >
           <button
             type="button"
@@ -570,7 +934,7 @@ export default function App() {
                 : 'border-transparent text-slate-500'
             }`}
           >
-            01. 条件の重みづけ
+            01. 重みづけ
           </button>
           <button
             type="button"
@@ -586,6 +950,21 @@ export default function App() {
             }`}
           >
             02–03. 業界・職種
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setActiveScreen('companies');
+              setFeedback(null);
+            }}
+            aria-current={activeScreen === 'companies' ? 'page' : undefined}
+            className={`flex-1 border-b-2 py-2.5 text-center text-xs font-medium whitespace-nowrap ${
+              activeScreen === 'companies'
+                ? 'border-[var(--theme-primary)] text-[var(--theme-ink)]'
+                : 'border-transparent text-slate-500'
+            }`}
+          >
+            04. 応募企業
           </button>
         </nav>
       </header>
@@ -723,7 +1102,7 @@ export default function App() {
               </div>
             </div>
           </>
-        ) : (
+        ) : activeScreen === 'selection' ? (
           <>
             <div className="max-w-2xl">
               <h1 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl [text-wrap:balance]">
@@ -767,12 +1146,62 @@ export default function App() {
                     setActiveScreen('weights');
                     setFeedback(null);
                   }}
+                  onProceedToCompanies={() => {
+                    setActiveScreen('companies');
+                    setFeedback(null);
+                  }}
                   onConfirm={() => {
                     if (!selectedIndustry || selectedRoles.length === 0) return;
                     setIsSelectionConfirmed(true);
                   }}
                   onEditAgain={() => setIsSelectionConfirmed(false)}
                   onReset={handleResetSelection}
+                />
+              </div>
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="max-w-2xl">
+              <h1 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl [text-wrap:balance]">
+                応募する企業の整理と面接準備
+              </h1>
+              <p className="mt-3 text-[15px] leading-relaxed text-slate-600">
+                応募候補の企業ごとに、URL・希望職種・条件・どこにアピールするかなどを整理し、書類応募や面接に向けた準備を進めましょう。
+              </p>
+            </div>
+
+            <div className="mt-8 grid grid-cols-1 items-start gap-8 lg:grid-cols-12">
+              <div className="lg:col-span-8">
+                <CompanyPrepStep
+                  companies={companies}
+                  selectedRoles={selectedRoles}
+                  requiredCriteriaLabels={requiredCriteriaLabels}
+                  onAddCompany={handleAddCompany}
+                  onUpdateCompany={handleUpdateCompany}
+                  onRemoveCompany={handleRemoveCompany}
+                  onAddCustomField={handleAddCompanyCustomField}
+                  onUpdateCustomField={handleUpdateCompanyCustomField}
+                  onRemoveCustomField={handleRemoveCompanyCustomField}
+                />
+              </div>
+
+              <div className="lg:col-span-4">
+                <CompanyPrepSummary
+                  companies={companies}
+                  selectedIndustry={selectedIndustry}
+                  selectedRoles={selectedRoles}
+                  requiredCriteriaLabels={requiredCriteriaLabels}
+                  onAddCompany={handleAddCompany}
+                  onJumpToCompany={handleJumpToCompany}
+                  onBackToSelection={() => {
+                    setActiveScreen('selection');
+                    setFeedback(null);
+                  }}
+                  onBackToWeights={() => {
+                    setActiveScreen('weights');
+                    setFeedback(null);
+                  }}
                 />
               </div>
             </div>

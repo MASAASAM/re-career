@@ -1,4 +1,4 @@
-import { ArrowLeft, CheckCircle2, RotateCcw, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, CheckCircle2, RotateCcw, X } from 'lucide-react';
 import type { IndustryOption } from '../data/industries';
 
 interface SelectionSummaryProps {
@@ -11,6 +11,7 @@ interface SelectionSummaryProps {
   isConfirmed: boolean;
   onRemoveRole: (role: string) => void;
   onBackToWeights: () => void;
+  onProceedToCompanies: () => void;
   onConfirm: () => void;
   onEditAgain: () => void;
   onReset: () => void;
@@ -26,6 +27,7 @@ export function SelectionSummary({
   isConfirmed,
   onRemoveRole,
   onBackToWeights,
+  onProceedToCompanies,
   onConfirm,
   onEditAgain,
   onReset,
@@ -175,14 +177,23 @@ export function SelectionSummary({
               </p>
             </div>
           </div>
-          <button
-            type="button"
-            data-pdf-ignore="true"
-            onClick={onEditAgain}
-            className="mt-3.5 inline-flex h-10 w-full items-center justify-center rounded-lg border border-emerald-300 bg-white px-4 text-xs font-medium text-emerald-900 transition-colors hover:bg-emerald-50 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600/30"
-          >
-            条件を変更する
-          </button>
+          <div data-pdf-ignore="true" className="mt-3.5 space-y-2">
+            <button
+              type="button"
+              onClick={onProceedToCompanies}
+              className="inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-lg bg-[var(--theme-primary)] px-4 text-xs font-semibold text-[var(--theme-on-primary)] transition-colors hover:bg-[var(--theme-primary-hover)] whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--theme-ring)]"
+            >
+              <span>次へ：応募企業の準備</span>
+              <ArrowRight aria-hidden="true" className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={onEditAgain}
+              className="inline-flex h-10 w-full items-center justify-center rounded-lg border border-emerald-300 bg-white px-4 text-xs font-medium text-emerald-900 transition-colors hover:bg-emerald-50 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600/30"
+            >
+              条件を変更する
+            </button>
+          </div>
         </div>
       ) : (
         <div
@@ -196,6 +207,15 @@ export function SelectionSummary({
             className="inline-flex h-11 w-full items-center justify-center rounded-lg bg-[var(--theme-primary)] px-5 text-sm font-semibold text-[var(--theme-on-primary)] transition-colors hover:bg-[var(--theme-primary-hover)] disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-500 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--theme-ring)] focus-visible:ring-offset-1"
           >
             この条件で設定を完了する
+          </button>
+
+          <button
+            type="button"
+            onClick={onProceedToCompanies}
+            className="inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-lg border border-[var(--theme-border-control)] bg-[var(--theme-surface-soft)] px-4 text-xs font-semibold text-[var(--theme-ink)] transition-colors hover:border-[var(--theme-border-hover)] hover:bg-[var(--theme-surface-tray)] whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--theme-ring)]"
+          >
+            <span>次へ：応募企業の準備</span>
+            <ArrowRight aria-hidden="true" className="h-3.5 w-3.5" />
           </button>
 
           <div className="grid grid-cols-2 gap-2">

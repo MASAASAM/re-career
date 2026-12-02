@@ -26,6 +26,13 @@ export interface ChatContextSummary {
   unneededCriteria: Array<{ label: string; comment?: string }>;
   topCategories: Array<{ label: string; averageScore: number }>;
   topCriteria: Array<{ label: string; score: number; comment?: string }>;
+  targetCompanies?: Array<{
+    name: string;
+    desiredRole?: string;
+    status: string;
+    conditions?: string;
+    appealPoints?: string;
+  }>;
 }
 
 interface ChatMessage {
@@ -61,7 +68,7 @@ const MIN_HEIGHT = 340;
 const QUICK_PROMPTS = [
   '今の重みづけから、向いている働き方を整理して',
   '選んだ業界・職種に向けて意識すべき点は？',
-  '一言コメントに何を書けばよいか例を教えて',
+  '応募企業へのアピールポイントや逆質問を一緒に考えて',
 ];
 
 function clampPosition(
@@ -522,17 +529,13 @@ export function GeminiChatWidget({ context }: GeminiChatWidgetProps) {
       let buffer = '';
       let accumulatedText = '';
 
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-
-        buffer += decoder.decode(value, { stream: true });
-        const events = buffer.split('\n\n');
-        buffer = events.pop() ?? '';
-
-        for (const event of events) {
-          const line = event.trim();
-          if (!line.startsWith('data:')) continue;
+      const processEventBlock = (eventBlock: string) => {
+        const lines = eventBlock.split(/\r?\n/);
+        for (const rawLine of lines) {
+          const line = rawLine.trim();
+          if (!line || line.startsWith(':') || !line.startsWith('data:')) {
+            continue;
+          }
           const jsonText = line.slice(5).trim();
           if (!jsonText) continue;
 
@@ -555,6 +558,25 @@ export function GeminiChatWidget({ context }: GeminiChatWidgetProps) {
               )
             );
           }
+        }
+      };
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) {
+          buffer += decoder.decode();
+          if (buffer.trim()) {
+            processEventBlock(buffer);
+          }
+          break;
+        }
+
+        buffer += decoder.decode(value, { stream: true });
+        const events = buffer.split(/\r?\n\r?\n/);
+        buffer = events.pop() ?? '';
+
+        for (const event of events) {
+          processEventBlock(event);
         }
       }
 

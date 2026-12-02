@@ -1,0 +1,682 @@
+import { useMemo, useState, type FormEvent } from 'react';
+import {
+  Building2,
+  ChevronDown,
+  ChevronUp,
+  ExternalLink,
+  Plus,
+  Search,
+  Trash2,
+  X,
+} from 'lucide-react';
+import {
+  COMPANY_STATUS_OPTIONS,
+  SUGGESTED_COMPANY_FIELD_LABELS,
+  getSafeExternalUrl,
+  type CompanyStatus,
+  type TargetCompany,
+} from '../data/companies';
+
+interface CompanyPrepStepProps {
+  companies: TargetCompany[];
+  selectedRoles: string[];
+  requiredCriteriaLabels: string[];
+  onAddCompany: () => void;
+  onUpdateCompany: (
+    companyId: string,
+    patch: Partial<Omit<TargetCompany, 'id' | 'customFields'>>
+  ) => void;
+  onRemoveCompany: (companyId: string) => void;
+  onAddCustomField: (companyId: string, label: string) => void;
+  onUpdateCustomField: (
+    companyId: string,
+    fieldId: string,
+    patch: { label?: string; value?: string }
+  ) => void;
+  onRemoveCustomField: (companyId: string, fieldId: string) => void;
+}
+
+type StatusFilter = 'all' | CompanyStatus;
+
+export function CompanyPrepStep({
+  companies,
+  selectedRoles,
+  requiredCriteriaLabels,
+  onAddCompany,
+  onUpdateCompany,
+  onRemoveCompany,
+  onAddCustomField,
+  onUpdateCustomField,
+  onRemoveCustomField,
+}: CompanyPrepStepProps) {
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [collapsedIds, setCollapsedIds] = useState<Record<string, boolean>>({});
+  const [addingFieldCompanyId, setAddingFieldCompanyId] = useState<
+    string | null
+  >(null);
+  const [newFieldLabel, setNewFieldLabel] = useState('');
+
+  const normalizedQuery = searchQuery.trim().toLowerCase();
+
+  const filteredCompanies = useMemo(() => {
+    return companies.filter((company) => {
+      if (statusFilter !== 'all' && company.status !== statusFilter) {
+        return false;
+      }
+      if (!normalizedQuery) return true;
+      const customText = company.customFields
+        .map((field) => `${field.label} ${field.value}`)
+        .join(' ')
+        .toLowerCase();
+      return (
+        company.name.toLowerCase().includes(normalizedQuery) ||
+        company.desiredRole.toLowerCase().includes(normalizedQuery) ||
+        company.conditions.toLowerCase().includes(normalizedQuery) ||
+        company.appealPoints.toLowerCase().includes(normalizedQuery) ||
+        company.questionsToAsk.toLowerCase().includes(normalizedQuery) ||
+        customText.includes(normalizedQuery)
+      );
+    });
+  }, [companies, statusFilter, normalizedQuery]);
+
+  const statusCounts = useMemo(() => {
+    const counts: Record<CompanyStatus, number> = {
+      researching: 0,
+      preparing: 0,
+      applied: 0,
+      interview: 0,
+    };
+    for (const company of companies) {
+      counts[company.status] += 1;
+    }
+    return counts;
+  }, [companies]);
+
+  const toggleCollapse = (companyId: string) => {
+    setCollapsedIds((prev) => ({ ...prev, [companyId]: !prev[companyId] }));
+  };
+
+  const handleOpenAddField = (companyId: string) => {
+    setAddingFieldCompanyId(companyId);
+    setNewFieldLabel('');
+  };
+
+  const handleSubmitNewField = (
+    e: FormEvent<HTMLFormElement>,
+    companyId: string
+  ) => {
+    e.preventDefault();
+    const trimmed = newFieldLabel.trim();
+    if (!trimmed) return;
+    onAddCustomField(companyId, trimmed);
+    setNewFieldLabel('');
+    setAddingFieldCompanyId(null);
+  };
+
+  const handleQuickAddField = (companyId: string, label: string) => {
+    onAddCustomField(companyId, label);
+    setNewFieldLabel('');
+    setAddingFieldCompanyId(null);
+  };
+
+  return (
+    <section
+      aria-labelledby="step-companies-heading"
+      className="divide-y divide-[var(--theme-border)] rounded-xl border border-[var(--theme-border)] bg-white"
+    >
+      <div className="p-6 sm:p-8">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0 flex-1">
+            <h2
+              id="step-companies-heading"
+              className="text-lg font-semibold tracking-tight text-slate-900"
+            >
+              <span className="mr-2 font-semibold text-[var(--theme-ink)] tabular-nums">
+                04.
+              </span>
+              応募する企業と面接準備
+            </h2>
+            <p className="mt-2 text-sm leading-relaxed text-slate-600">
+              応募候補の企業ごとに、URL・希望職種・求人条件・アピールポイント・逆質問などを整理します。「＋」ボタンで新しい企業や自由な準備項目を追加できます。
+            </p>
+          </div>
+
+          <button
+            type="button"
+            data-pdf-ignore="true"
+            onClick={onAddCompany}
+            className="inline-flex h-10 items-center gap-1.5 rounded-lg bg-[var(--theme-primary)] px-4 text-xs font-semibold text-[var(--theme-on-primary)] transition-colors hover:bg-[var(--theme-primary-hover)] whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--theme-ring)] focus-visible:ring-offset-1"
+          >
+            <Plus aria-hidden="true" className="h-4 w-4 stroke-[2.5]" />
+            <span>新しい企業を追加</span>
+          </button>
+        </div>
+
+        {companies.length > 0 && (
+          <div data-pdf-ignore="true" className="mt-5 space-y-3">
+            <div className="relative">
+              <label htmlFor="company-search-input" className="sr-only">
+                応募企業をキーワードで絞り込む
+              </label>
+              <Search
+                aria-hidden="true"
+                className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
+              />
+              <input
+                id="company-search-input"
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="企業名・希望職種・条件・アピール内容で検索"
+                className="h-10 w-full rounded-lg border border-[var(--theme-border-control)] bg-white pl-10 pr-9 text-xs text-slate-900 placeholder:text-slate-400 transition-colors hover:border-[var(--theme-border-hover)] focus:border-[var(--theme-primary)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--theme-ring)]"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  aria-label="検索キーワードをクリア"
+                  className="absolute right-2.5 top-1/2 inline-flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded text-slate-400 hover:bg-[var(--theme-surface-sub)] hover:text-slate-700"
+                >
+                  <X aria-hidden="true" className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
+
+            <div
+              role="tablist"
+              aria-label="選考状況での絞り込み"
+              className="flex flex-wrap items-center gap-1.5 rounded-lg bg-[var(--theme-surface-tray)] p-1"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={statusFilter === 'all'}
+                onClick={() => setStatusFilter('all')}
+                className={`rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--theme-ring)] ${
+                  statusFilter === 'all'
+                    ? 'bg-white text-[var(--theme-ink)] shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                すべて（{companies.length}）
+              </button>
+              {COMPANY_STATUS_OPTIONS.map((option) => (
+                <button
+                  key={option.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={statusFilter === option.id}
+                  onClick={() => setStatusFilter(option.id)}
+                  className={`rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--theme-ring)] ${
+                    statusFilter === option.id
+                      ? 'bg-white text-[var(--theme-ink)] shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {option.label}（{statusCounts[option.id]}）
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {companies.length === 0 ? (
+        <div className="px-6 py-14 text-center sm:px-8">
+          <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-xl bg-[var(--theme-surface-sub)] text-[var(--theme-ink)]">
+            <Building2 aria-hidden="true" className="h-5 w-5" />
+          </div>
+          <p className="mt-3 text-sm font-semibold text-slate-800">
+            まだ応募企業が登録されていません
+          </p>
+          <p className="mx-auto mt-1.5 max-w-md text-xs leading-relaxed text-slate-500">
+            気になる求人を見つけたら追加して、条件の照合やアピールポイント・面接準備メモをまとめておきましょう。
+          </p>
+          <button
+            type="button"
+            data-pdf-ignore="true"
+            onClick={onAddCompany}
+            className="mt-5 inline-flex h-10 items-center gap-1.5 rounded-lg bg-[var(--theme-primary)] px-4 text-xs font-semibold text-[var(--theme-on-primary)] transition-colors hover:bg-[var(--theme-primary-hover)] whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--theme-ring)] focus-visible:ring-offset-1"
+          >
+            <Plus aria-hidden="true" className="h-4 w-4 stroke-[2.5]" />
+            <span>1社目を追加する</span>
+          </button>
+        </div>
+      ) : filteredCompanies.length === 0 ? (
+        <div className="px-6 py-12 text-center sm:px-8">
+          <p className="text-sm font-medium text-slate-700">
+            条件に一致する企業が見つかりませんでした
+          </p>
+          <p className="mt-1 text-xs text-slate-500">
+            検索キーワードやステータス絞り込みを変更してください。
+          </p>
+        </div>
+      ) : (
+        <div className="divide-y divide-[var(--theme-border)]">
+          {filteredCompanies.map((company) => {
+            const companyIndex =
+              companies.findIndex((item) => item.id === company.id) + 1;
+            const isCollapsed = Boolean(collapsedIds[company.id]);
+            const safeUrl = getSafeExternalUrl(company.url);
+            const isAddingField = addingFieldCompanyId === company.id;
+            const existingCustomLabels = new Set(
+              company.customFields.map((field) => field.label)
+            );
+            const availableSuggestions = SUGGESTED_COMPANY_FIELD_LABELS.filter(
+              (label) => !existingCustomLabels.has(label)
+            );
+
+            return (
+              <article
+                key={company.id}
+                id={`company-card-${company.id}`}
+                aria-label={
+                  company.name.trim() ||
+                  `応募企業 ${String(companyIndex).padStart(2, '0')}`
+                }
+              >
+                <div className="flex flex-wrap items-center justify-between gap-3 bg-[var(--theme-surface-sub)] px-6 py-3 sm:px-8">
+                  <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                    <span className="text-xs font-semibold text-[var(--theme-ink)] tabular-nums shrink-0">
+                      企業 {String(companyIndex).padStart(2, '0')}
+                    </span>
+                    <h3 className="truncate text-sm font-semibold text-slate-900">
+                      {company.name.trim() || '（企業名未入力）'}
+                    </h3>
+                    {company.desiredRole.trim() && (
+                      <span className="hidden truncate text-xs text-slate-500 sm:inline">
+                        / {company.desiredRole.trim()}
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-2 shrink-0">
+                    <label
+                      htmlFor={`company-status-${company.id}`}
+                      className="sr-only"
+                    >
+                      選考・準備ステータス
+                    </label>
+                    <select
+                      id={`company-status-${company.id}`}
+                      value={company.status}
+                      onChange={(e) =>
+                        onUpdateCompany(company.id, {
+                          status: e.target.value as CompanyStatus,
+                        })
+                      }
+                      className="h-8 rounded-md border border-[var(--theme-border-control)] bg-white px-2.5 text-xs font-medium text-slate-700 transition-colors hover:border-[var(--theme-border-hover)] focus:border-[var(--theme-primary)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--theme-ring)]"
+                    >
+                      {COMPANY_STATUS_OPTIONS.map((option) => (
+                        <option key={option.id} value={option.id}>
+                          {option.label}
+                        </option>
+                      ))}
+                    </select>
+
+                    <button
+                      type="button"
+                      data-pdf-ignore="true"
+                      onClick={() => toggleCollapse(company.id)}
+                      aria-expanded={!isCollapsed}
+                      aria-label={
+                        isCollapsed ? '企業詳細を開く' : '企業詳細を折りたたむ'
+                      }
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-[var(--theme-border-control)] bg-white text-slate-600 transition-colors hover:border-[var(--theme-border-hover)] hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--theme-ring)]"
+                    >
+                      {isCollapsed ? (
+                        <ChevronDown aria-hidden="true" className="h-4 w-4" />
+                      ) : (
+                        <ChevronUp aria-hidden="true" className="h-4 w-4" />
+                      )}
+                    </button>
+
+                    <button
+                      type="button"
+                      data-pdf-ignore="true"
+                      onClick={() => onRemoveCompany(company.id)}
+                      aria-label={`${
+                        company.name.trim() || `企業 ${companyIndex}`
+                      }を削除`}
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-transparent text-slate-400 transition-colors hover:border-red-200 hover:bg-red-50 hover:text-red-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-400/40"
+                    >
+                      <Trash2 aria-hidden="true" className="h-4 w-4" />
+                    </button>
+                  </div>
+                </div>
+
+                {!isCollapsed && (
+                  <div className="space-y-5 p-6 sm:px-8 sm:py-6">
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                      <div>
+                        <label
+                          htmlFor={`company-name-${company.id}`}
+                          className="block text-xs font-semibold text-slate-700"
+                        >
+                          企業名
+                        </label>
+                        <input
+                          id={`company-name-${company.id}`}
+                          type="text"
+                          value={company.name}
+                          onChange={(e) =>
+                            onUpdateCompany(company.id, {
+                              name: e.target.value,
+                            })
+                          }
+                          placeholder="例：株式会社〇〇ソリューションズ"
+                          maxLength={100}
+                          className="mt-1.5 h-10 w-full rounded-lg border border-[var(--theme-border-control)] bg-white px-3 text-sm text-slate-900 placeholder:text-slate-400 transition-colors hover:border-[var(--theme-border-hover)] focus:border-[var(--theme-primary)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--theme-ring)]"
+                        />
+                      </div>
+
+                      <div>
+                        <div className="flex items-center justify-between gap-2">
+                          <label
+                            htmlFor={`company-url-${company.id}`}
+                            className="block text-xs font-semibold text-slate-700"
+                          >
+                            企業・求人URL
+                          </label>
+                          {safeUrl && (
+                            <a
+                              href={safeUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              data-pdf-ignore="true"
+                              className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--theme-ink)] underline-offset-4 hover:underline whitespace-nowrap"
+                            >
+                              <span>ページを開く</span>
+                              <ExternalLink
+                                aria-hidden="true"
+                                className="h-3 w-3"
+                              />
+                            </a>
+                          )}
+                        </div>
+                        <input
+                          id={`company-url-${company.id}`}
+                          type="url"
+                          value={company.url}
+                          onChange={(e) =>
+                            onUpdateCompany(company.id, { url: e.target.value })
+                          }
+                          placeholder="https://example.co.jp/careers"
+                          maxLength={300}
+                          className="mt-1.5 h-10 w-full rounded-lg border border-[var(--theme-border-control)] bg-white px-3 text-sm text-slate-900 placeholder:text-slate-400 transition-colors hover:border-[var(--theme-border-hover)] focus:border-[var(--theme-primary)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--theme-ring)]"
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <label
+                        htmlFor={`company-role-${company.id}`}
+                        className="block text-xs font-semibold text-slate-700"
+                      >
+                        希望職種
+                      </label>
+                      <input
+                        id={`company-role-${company.id}`}
+                        type="text"
+                        value={company.desiredRole}
+                        onChange={(e) =>
+                          onUpdateCompany(company.id, {
+                            desiredRole: e.target.value,
+                          })
+                        }
+                        placeholder="例：法人営業、一般事務、Webディレクター など"
+                        maxLength={80}
+                        className="mt-1.5 h-10 w-full rounded-lg border border-[var(--theme-border-control)] bg-white px-3 text-sm text-slate-900 placeholder:text-slate-400 transition-colors hover:border-[var(--theme-border-hover)] focus:border-[var(--theme-primary)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--theme-ring)]"
+                      />
+                      {selectedRoles.length > 0 && (
+                        <div
+                          data-pdf-ignore="true"
+                          className="mt-2 flex flex-wrap items-center gap-1.5"
+                        >
+                          <span className="text-[11px] text-slate-500">
+                            選択中の職種から入力:
+                          </span>
+                          {selectedRoles.slice(0, 8).map((role) => (
+                            <button
+                              key={role}
+                              type="button"
+                              onClick={() =>
+                                onUpdateCompany(company.id, {
+                                  desiredRole: role,
+                                })
+                              }
+                              className="rounded-md border border-[var(--theme-border)] bg-[var(--theme-surface-soft)] px-2 py-0.5 text-[11px] font-medium text-[var(--theme-ink)] transition-colors hover:border-[var(--theme-border-hover)] hover:bg-[var(--theme-surface-tray)] whitespace-nowrap"
+                            >
+                              {role}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    <div>
+                      <div className="flex flex-wrap items-baseline justify-between gap-2">
+                        <label
+                          htmlFor={`company-conditions-${company.id}`}
+                          className="block text-xs font-semibold text-slate-700"
+                        >
+                          条件・求人メモ（給与・勤務地・働き方・休日など）
+                        </label>
+                        {requiredCriteriaLabels.length > 0 && (
+                          <span className="text-[11px] text-rose-800">
+                            必須条件：{requiredCriteriaLabels.slice(0, 3).join(' / ')}
+                            {requiredCriteriaLabels.length > 3
+                              ? ` ほか${requiredCriteriaLabels.length - 3}件`
+                              : ''}
+                          </span>
+                        )}
+                      </div>
+                      <textarea
+                        id={`company-conditions-${company.id}`}
+                        rows={3}
+                        value={company.conditions}
+                        onChange={(e) =>
+                          onUpdateCompany(company.id, {
+                            conditions: e.target.value,
+                          })
+                        }
+                        placeholder="例：想定年収450〜550万円、週2リモート可、年間休日125日、残業月15時間程度、最寄駅徒歩5分"
+                        maxLength={600}
+                        className="mt-1.5 w-full rounded-lg border border-[var(--theme-border-control)] bg-white px-3 py-2.5 text-sm leading-relaxed text-slate-900 placeholder:text-slate-400 transition-colors hover:border-[var(--theme-border-hover)] focus:border-[var(--theme-primary)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--theme-ring)]"
+                      />
+                    </div>
+
+                    <div>
+                      <label
+                        htmlFor={`company-appeal-${company.id}`}
+                        className="block text-xs font-semibold text-slate-700"
+                      >
+                        どこにアピールするか（強み・活かせる経験・志望動機の軸）
+                      </label>
+                      <textarea
+                        id={`company-appeal-${company.id}`}
+                        rows={3}
+                        value={company.appealPoints}
+                        onChange={(e) =>
+                          onUpdateCompany(company.id, {
+                            appealPoints: e.target.value,
+                          })
+                        }
+                        placeholder="例：前職での顧客折衝と業務改善の実績を活かし、導入後の定着支援で貢献できる点を具体的に伝える。"
+                        maxLength={800}
+                        className="mt-1.5 w-full rounded-lg border border-[var(--theme-border-control)] bg-white px-3 py-2.5 text-sm leading-relaxed text-slate-900 placeholder:text-slate-400 transition-colors hover:border-[var(--theme-border-hover)] focus:border-[var(--theme-primary)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--theme-ring)]"
+                      />
+                    </div>
+
+                    <div>
+                      <label
+                        htmlFor={`company-questions-${company.id}`}
+                        className="block text-xs font-semibold text-slate-700"
+                      >
+                        面接で確認したいこと・逆質問
+                      </label>
+                      <textarea
+                        id={`company-questions-${company.id}`}
+                        rows={2}
+                        value={company.questionsToAsk}
+                        onChange={(e) =>
+                          onUpdateCompany(company.id, {
+                            questionsToAsk: e.target.value,
+                          })
+                        }
+                        placeholder="例：入社後3ヶ月で期待される成果、チームの年齢構成やフォロー体制、評価のフィードバック頻度"
+                        maxLength={600}
+                        className="mt-1.5 w-full rounded-lg border border-[var(--theme-border-control)] bg-white px-3 py-2.5 text-sm leading-relaxed text-slate-900 placeholder:text-slate-400 transition-colors hover:border-[var(--theme-border-hover)] focus:border-[var(--theme-primary)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--theme-ring)]"
+                      />
+                    </div>
+
+                    {company.customFields.length > 0 && (
+                      <div className="space-y-4 border-t border-[var(--theme-border-subtle)] pt-4">
+                        {company.customFields.map((field) => (
+                          <div key={field.id}>
+                            <div className="flex items-center justify-between gap-2">
+                              <label
+                                htmlFor={`company-custom-${company.id}-${field.id}`}
+                                className="block text-xs font-semibold text-slate-700"
+                              >
+                                {field.label}
+                              </label>
+                              <button
+                                type="button"
+                                data-pdf-ignore="true"
+                                onClick={() =>
+                                  onRemoveCustomField(company.id, field.id)
+                                }
+                                aria-label={`項目「${field.label}」を削除`}
+                                className="inline-flex h-6 w-6 items-center justify-center rounded text-slate-400 transition-colors hover:bg-[var(--theme-surface-sub)] hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--theme-ring)]"
+                              >
+                                <X aria-hidden="true" className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                            <textarea
+                              id={`company-custom-${company.id}-${field.id}`}
+                              rows={2}
+                              value={field.value}
+                              onChange={(e) =>
+                                onUpdateCustomField(company.id, field.id, {
+                                  value: e.target.value,
+                                })
+                              }
+                              placeholder={`「${field.label}」についてのメモを記入...`}
+                              maxLength={600}
+                              className="mt-1.5 w-full rounded-lg border border-[var(--theme-border-control)] bg-white px-3 py-2 text-sm leading-relaxed text-slate-900 placeholder:text-slate-400 transition-colors hover:border-[var(--theme-border-hover)] focus:border-[var(--theme-primary)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--theme-ring)]"
+                            />
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    <div
+                      data-pdf-ignore="true"
+                      className="border-t border-[var(--theme-border-subtle)] pt-4"
+                    >
+                      {isAddingField ? (
+                        <form
+                          onSubmit={(e) => handleSubmitNewField(e, company.id)}
+                          className="rounded-lg border border-[var(--theme-border)] bg-[var(--theme-surface-soft)] p-3.5"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <label
+                              htmlFor={`new-field-label-${company.id}`}
+                              className="text-xs font-semibold text-slate-700"
+                            >
+                              追加する項目名を入力または選択
+                            </label>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setAddingFieldCompanyId(null);
+                                setNewFieldLabel('');
+                              }}
+                              aria-label="項目追加をキャンセル"
+                              className="inline-flex h-6 w-6 items-center justify-center rounded text-slate-400 hover:bg-white hover:text-slate-700"
+                            >
+                              <X aria-hidden="true" className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+
+                          <div className="mt-2 flex flex-col gap-2 sm:flex-row">
+                            <input
+                              id={`new-field-label-${company.id}`}
+                              type="text"
+                              value={newFieldLabel}
+                              onChange={(e) => setNewFieldLabel(e.target.value)}
+                              placeholder="例：応募締切、ポートフォリオURL、一次面接の感想 など"
+                              maxLength={40}
+                              autoFocus
+                              className="h-9 flex-1 rounded-md border border-[var(--theme-border-control)] bg-white px-3 text-xs text-slate-900 placeholder:text-slate-400 focus:border-[var(--theme-primary)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--theme-ring)]"
+                            />
+                            <button
+                              type="submit"
+                              disabled={!newFieldLabel.trim()}
+                              className="inline-flex h-9 items-center justify-center gap-1 rounded-md bg-[var(--theme-primary)] px-3.5 text-xs font-semibold text-[var(--theme-on-primary)] transition-colors hover:bg-[var(--theme-primary-hover)] disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-500 whitespace-nowrap shrink-0"
+                            >
+                              <Plus aria-hidden="true" className="h-3.5 w-3.5" />
+                              <span>追加</span>
+                            </button>
+                          </div>
+
+                          {availableSuggestions.length > 0 && (
+                            <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+                              <span className="text-[11px] text-slate-500">
+                                よく使う項目:
+                              </span>
+                              {availableSuggestions.map((label) => (
+                                <button
+                                  key={label}
+                                  type="button"
+                                  onClick={() =>
+                                    handleQuickAddField(company.id, label)
+                                  }
+                                  className="inline-flex items-center gap-1 rounded-md border border-[var(--theme-border-control)] bg-white px-2 py-1 text-[11px] font-medium text-slate-700 transition-colors hover:border-[var(--theme-border-hover)] hover:bg-[var(--theme-surface-tray)] hover:text-slate-900 whitespace-nowrap"
+                                >
+                                  <Plus
+                                    aria-hidden="true"
+                                    className="h-3 w-3 text-[var(--theme-ink)]"
+                                  />
+                                  <span>{label}</span>
+                                </button>
+                              ))}
+                            </div>
+                          )}
+                        </form>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => handleOpenAddField(company.id)}
+                          className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-dashed border-[var(--theme-border-control)] bg-white px-3.5 text-xs font-medium text-[var(--theme-ink)] transition-colors hover:border-[var(--theme-border-hover)] hover:bg-[var(--theme-surface-soft)] whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--theme-ring)]"
+                        >
+                          <Plus aria-hidden="true" className="h-3.5 w-3.5" />
+                          <span>項目を追加（応募締切・提出書類・想定質問など）</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </article>
+            );
+          })}
+        </div>
+      )}
+
+      {companies.length > 0 && (
+        <div data-pdf-ignore="true" className="p-6 sm:px-8">
+          <button
+            type="button"
+            onClick={onAddCompany}
+            className="inline-flex h-11 w-full items-center justify-center gap-1.5 rounded-lg border border-dashed border-[var(--theme-border-control)] bg-[var(--theme-surface-soft)] px-4 text-sm font-medium text-[var(--theme-ink)] transition-colors hover:border-[var(--theme-border-hover)] hover:bg-[var(--theme-surface-tray)] whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--theme-ring)]"
+          >
+            <Plus aria-hidden="true" className="h-4 w-4" />
+            <span>新しい企業を追加</span>
+          </button>
+        </div>
+      )}
+    </section>
+  );
+}

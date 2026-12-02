@@ -3,13 +3,22 @@ import express from 'express';
 import type { Request, Response } from 'express';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { GoogleGenAI } from '@google/genai';
+import { GoogleGenAI, ThinkingLevel } from '@google/genai';
+import {
+  getDatabase,
+  getSqliteStatus,
+  loadCareerState,
+  sanitizePersistedState,
+  saveCareerState,
+} from './db';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const PORT = Number(process.env.PORT) || 3000;
-const MODEL_NAME = 'gemini-4-hydrogen';
+const PRIMARY_MODEL = 'gemini-4-hydrogen';
+const FALLBACK_MODEL = 'gemini-3.1-flash-lite';
+const PRIMARY_FIRST_CHUNK_TIMEOUT_MS = 20_000;
 
 interface ChatMessageInput {
   role: 'user' | 'model';
@@ -24,6 +33,13 @@ interface CareerContextInput {
   unneededCriteria?: Array<{ label: string; comment?: string }>;
   topCategories?: Array<{ label: string; averageScore: number }>;
   topCriteria?: Array<{ label: string; score: number; comment?: string }>;
+  targetCompanies?: Array<{
+    name: string;
+    desiredRole?: string;
+    status: string;
+    conditions?: string;
+    appealPoints?: string;
+  }>;
 }
 
 function hasConfiguredApiKey(): boolean {
@@ -45,6 +61,94 @@ function getGeminiClient(): GoogleGenAI {
       },
     },
   });
+}
+
+function classifyGeminiError(error: unknown): {
+  status: number;
+  message: string;
+  isRetryable: boolean;
+} {
+  const rawMessage = error instanceof Error ? error.message : String(error ?? '');
+  const lower = rawMessage.toLowerCase();
+  const statusCode =
+    typeof (error as { status?: unknown })?.status === 'number'
+      ? (error as { status: number }).status
+      : 0;
+
+  if (
+    statusCode === 503 ||
+    lower.includes('503') ||
+    lower.includes('unavailable') ||
+    lower.includes('high demand') ||
+    lower.includes('overloaded')
+  ) {
+    return {
+      status: 503,
+      message:
+        '現在AIサーバーが大変混み合っています。少し時間をおいてからもう一度お試しください。',
+      isRetryable: true,
+    };
+  }
+
+  if (
+    statusCode === 429 ||
+    lower.includes('429') ||
+    lower.includes('resource_exhausted') ||
+    lower.includes('quota')
+  ) {
+    return {
+      status: 429,
+      message:
+        '利用上限に達しました。しばらく時間をおいてから再度お試しください。',
+      isRetryable: true,
+    };
+  }
+
+  if (
+    statusCode === 403 ||
+    statusCode === 401 ||
+    lower.includes('permission_denied') ||
+    lower.includes('api_key_invalid') ||
+    lower.includes('api key not valid')
+  ) {
+    return {
+      status: 403,
+      message:
+        'Gemini APIキーが無効か権限が不足しています。設定したAPIキーをご確認ください。',
+      isRetryable: false,
+    };
+  }
+
+  if (
+    error instanceof Error &&
+    (error.name === 'AbortError' || lower.includes('aborted') || lower.includes('timeout'))
+  ) {
+    return {
+      status: 504,
+      message:
+        'AIからの応答に時間がかかっています。もう一度お試しください。',
+      isRetryable: true,
+    };
+  }
+
+  if (rawMessage.includes('GEMINI_API_KEY')) {
+    return {
+      status: 500,
+      message: rawMessage,
+      isRetryable: false,
+    };
+  }
+
+  return {
+    status: 500,
+    message:
+      'Geminiとの通信中にエラーが発生しました。しばらくしてからもう一度お試しください。',
+    isRetryable: statusCode >= 500,
+  };
+}
+
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 function buildSystemInstruction(context?: CareerContextInput): string {
@@ -108,6 +212,24 @@ function buildSystemInstruction(context?: CareerContextInput): string {
         })
         .join('、');
       contextLines.push(`・重視している個別項目上位: ${critSummary}`);
+    }
+    if (
+      Array.isArray(context.targetCompanies) &&
+      context.targetCompanies.length > 0
+    ) {
+      const companySummary = context.targetCompanies
+        .slice(0, 8)
+        .map((company) => {
+          const parts = [company.name];
+          if (company.desiredRole) parts.push(`職種:${company.desiredRole}`);
+          parts.push(`状態:${company.status}`);
+          if (company.appealPoints) {
+            parts.push(`アピール:${company.appealPoints.slice(0, 80)}`);
+          }
+          return parts.join(' / ');
+        })
+        .join('；');
+      contextLines.push(`・応募予定・準備中の企業: ${companySummary}`);
     }
 
     if (contextLines.length > 0) {
@@ -217,15 +339,94 @@ function sanitizeContext(raw: unknown): CareerContextInput | undefined {
           }))
           .slice(0, 10)
       : undefined,
+    targetCompanies: Array.isArray(obj.targetCompanies)
+      ? obj.targetCompanies
+          .filter(
+            (c): c is Record<string, unknown> =>
+              typeof c === 'object' &&
+              c !== null &&
+              typeof (c as Record<string, unknown>).name === 'string' &&
+              (c as Record<string, unknown>).name !== ''
+          )
+          .map((c) => ({
+            name: String(c.name).slice(0, 80),
+            desiredRole:
+              typeof c.desiredRole === 'string'
+                ? c.desiredRole.slice(0, 60)
+                : undefined,
+            status:
+              typeof c.status === 'string' ? c.status.slice(0, 30) : '企業研究',
+            conditions:
+              typeof c.conditions === 'string'
+                ? c.conditions.slice(0, 160)
+                : undefined,
+            appealPoints:
+              typeof c.appealPoints === 'string'
+                ? c.appealPoints.slice(0, 160)
+                : undefined,
+          }))
+          .slice(0, 10)
+      : undefined,
   };
 }
 
 async function startServer() {
+  // Ensure local SQLite file & tables exist on startup if missing
+  getDatabase();
+
   const app = express();
   app.use(express.json({ limit: '1mb' }));
 
   app.get('/api/chat/status', (_req: Request, res: Response) => {
     res.json({ configured: hasConfiguredApiKey() });
+  });
+
+  app.get('/api/state', (_req: Request, res: Response) => {
+    try {
+      const status = getSqliteStatus();
+      const state = status.enabled ? loadCareerState() : null;
+      res.json({
+        sqliteEnabled: status.enabled,
+        state,
+      });
+    } catch {
+      res
+        .status(500)
+        .json({ error: 'ローカルデータベースの読み込みに失敗しました。' });
+    }
+  });
+
+  app.put('/api/state', (req: Request, res: Response) => {
+    let sanitized;
+    try {
+      sanitized = sanitizePersistedState(req.body);
+    } catch (error) {
+      res.status(400).json({
+        error:
+          error instanceof Error
+            ? error.message
+            : '保存データの形式が正しくありません。',
+      });
+      return;
+    }
+
+    try {
+      const status = getSqliteStatus();
+      if (!status.enabled) {
+        res.json({ saved: false, sqliteEnabled: false });
+        return;
+      }
+      const result = saveCareerState(sanitized);
+      res.json({
+        saved: result.saved,
+        sqliteEnabled: true,
+        updatedAt: result.updatedAt,
+      });
+    } catch {
+      res
+        .status(500)
+        .json({ error: 'ローカルデータベースへの保存に失敗しました。' });
+    }
   });
 
   app.post('/api/chat', async (req: Request, res: Response) => {
@@ -237,47 +438,136 @@ async function startServer() {
 
     const context = sanitizeContext(req.body?.context);
 
+    let ai: GoogleGenAI;
     try {
-      const ai = getGeminiClient();
-      const contents = messages.map((msg) => ({
-        role: msg.role,
-        parts: [{ text: msg.text }],
-      }));
+      ai = getGeminiClient();
+    } catch (error) {
+      const classified = classifyGeminiError(error);
+      res.status(classified.status).json({ error: classified.message });
+      return;
+    }
 
-      res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
-      res.setHeader('Cache-Control', 'no-cache, no-transform');
-      res.setHeader('Connection', 'keep-alive');
-      res.flushHeaders?.();
+    const contents = messages.map((msg) => ({
+      role: msg.role,
+      parts: [{ text: msg.text }],
+    }));
+    const systemInstruction = buildSystemInstruction(context);
 
-      const stream = await ai.models.generateContentStream({
-        model: MODEL_NAME,
-        contents,
-        config: {
-          systemInstruction: buildSystemInstruction(context),
-        },
-      });
+    res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    res.setHeader('X-Accel-Buffering', 'no');
+    res.flushHeaders?.();
 
-      for await (const chunk of stream) {
-        const text = chunk.text;
-        if (text) {
-          res.write(`data: ${JSON.stringify({ text })}\n\n`);
+    let clientDisconnected = false;
+    res.on('close', () => {
+      if (!res.writableEnded) {
+        clientDisconnected = true;
+      }
+    });
+
+    // Periodic SSE keepalive prevents proxy idle timeout while model is thinking
+    const keepaliveTimer = setInterval(() => {
+      if (!clientDisconnected && !res.writableEnded) {
+        res.write(': keepalive\n\n');
+      }
+    }, 8000);
+
+    const streamModel = async (
+      model: string,
+      useLowThinking: boolean,
+      firstChunkTimeoutMs?: number
+    ): Promise<boolean> => {
+      const controller = new AbortController();
+      let receivedFirstText = false;
+      const timeoutId = firstChunkTimeoutMs
+        ? setTimeout(() => {
+            if (!receivedFirstText) {
+              controller.abort();
+            }
+          }, firstChunkTimeoutMs)
+        : null;
+
+      try {
+        const stream = await ai.models.generateContentStream({
+          model,
+          contents,
+          config: {
+            systemInstruction,
+            ...(useLowThinking
+              ? { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } }
+              : {}),
+            abortSignal: controller.signal,
+          },
+        });
+
+        for await (const chunk of stream) {
+          if (clientDisconnected) {
+            controller.abort();
+            return receivedFirstText;
+          }
+          const text = chunk.text;
+          if (text) {
+            if (!receivedFirstText) {
+              receivedFirstText = true;
+              if (timeoutId) clearTimeout(timeoutId);
+            }
+            res.write(`data: ${JSON.stringify({ text })}\n\n`);
+          }
+        }
+        return receivedFirstText;
+      } finally {
+        if (timeoutId) clearTimeout(timeoutId);
+      }
+    };
+
+    try {
+      let streamedText = false;
+      let lastError: unknown = null;
+
+      try {
+        streamedText = await streamModel(
+          PRIMARY_MODEL,
+          true,
+          PRIMARY_FIRST_CHUNK_TIMEOUT_MS
+        );
+      } catch (error) {
+        lastError = error;
+        const classified = classifyGeminiError(error);
+        if (!classified.isRetryable || clientDisconnected) {
+          throw error;
         }
       }
 
-      res.write(`data: ${JSON.stringify({ done: true })}\n\n`);
-      res.end();
-    } catch (error) {
-      const message =
-        error instanceof Error
-          ? error.message
-          : 'Geminiとの通信中にエラーが発生しました。';
-
-      if (res.headersSent) {
-        res.write(`data: ${JSON.stringify({ error: message })}\n\n`);
-        res.end();
-      } else {
-        res.status(500).json({ error: message });
+      // If primary model returned empty text or hit a transient error/timeout, fall back seamlessly
+      if (!streamedText && !clientDisconnected) {
+        if (lastError) {
+          await delay(600);
+        }
+        streamedText = await streamModel(FALLBACK_MODEL, false);
       }
+
+      if (!clientDisconnected && !res.writableEnded) {
+        if (!streamedText) {
+          res.write(
+            `data: ${JSON.stringify({
+              error:
+                '回答を生成できませんでした。質問の表現を少し変えてもう一度お試しください。',
+            })}\n\n`
+          );
+        } else {
+          res.write(`data: ${JSON.stringify({ done: true })}\n\n`);
+        }
+        res.end();
+      }
+    } catch (error) {
+      if (!clientDisconnected && !res.writableEnded) {
+        const classified = classifyGeminiError(error);
+        res.write(`data: ${JSON.stringify({ error: classified.message })}\n\n`);
+        res.end();
+      }
+    } finally {
+      clearInterval(keepaliveTimer);
     }
   });
 

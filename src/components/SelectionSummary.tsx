@@ -4,6 +4,8 @@ import type { IndustryOption } from '../data/industries';
 interface SelectionSummaryProps {
   topCategoryLabel: string | undefined;
   activeWeightCount: number;
+  requiredCount: number;
+  unneededCount: number;
   selectedIndustry: IndustryOption | undefined;
   selectedRoles: string[];
   isConfirmed: boolean;
@@ -17,6 +19,8 @@ interface SelectionSummaryProps {
 export function SelectionSummary({
   topCategoryLabel,
   activeWeightCount,
+  requiredCount,
+  unneededCount,
   selectedIndustry,
   selectedRoles,
   isConfirmed,
@@ -68,7 +72,23 @@ export function SelectionSummary({
           <dd className="mt-1.5 text-xs leading-relaxed text-slate-700">
             {activeWeightCount > 0 ? (
               <>
-                最重視カテゴリ：
+                {requiredCount > 0 && (
+                  <>
+                    <span className="font-semibold text-rose-800 tabular-nums">
+                      必須 {requiredCount} 件
+                    </span>
+                    <span className="mx-1.5 text-slate-300">·</span>
+                  </>
+                )}
+                {unneededCount > 0 && (
+                  <>
+                    <span className="font-semibold text-slate-600 tabular-nums">
+                      不要 {unneededCount} 件
+                    </span>
+                    <span className="mx-1.5 text-slate-300">·</span>
+                  </>
+                )}
+                最重視：
                 <span className="font-semibold text-slate-900">
                   {topCategoryLabel}
                 </span>

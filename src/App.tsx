@@ -43,11 +43,13 @@ export default function App() {
   const [isExportingPdf, setIsExportingPdf] = useState<boolean>(false);
   const [feedback, setFeedback] = useState<FeedbackBanner | null>(null);
 
-  // Step 1 state: priority weights & comments
+  // Step 1 state: priority weights, must-have flags & comments
   const [criteria, setCriteria] = useState<WeightCriterion[]>(
     DEFAULT_WEIGHT_CRITERIA
   );
   const [weights, setWeights] = useState<Record<string, number>>(INITIAL_WEIGHTS);
+  const [requiredCriteriaIds, setRequiredCriteriaIds] = useState<string[]>([]);
+  const [unneededCriteriaIds, setUnneededCriteriaIds] = useState<string[]>([]);
   const [comments, setComments] = useState<Record<string, string>>({});
 
   // Step 2 & 3 state: industry & roles
@@ -97,6 +99,23 @@ export default function App() {
   const topCategoryLabel = scoredCategories[0]?.label;
 
   const chatContext = useMemo<ChatContextSummary>(() => {
+    const requiredSet = new Set(requiredCriteriaIds);
+    const unneededSet = new Set(unneededCriteriaIds);
+
+    const requiredCriteria = criteria
+      .filter((item) => requiredSet.has(item.id))
+      .map((item) => ({
+        label: item.label,
+        comment: (comments[item.id] ?? '').trim() || undefined,
+      }));
+
+    const unneededCriteria = criteria
+      .filter((item) => unneededSet.has(item.id))
+      .map((item) => ({
+        label: item.label,
+        comment: (comments[item.id] ?? '').trim() || undefined,
+      }));
+
     const topCriteria = [...criteria]
       .map((item) => ({
         label: item.label,
@@ -111,6 +130,8 @@ export default function App() {
       activeScreen,
       selectedIndustryName: selectedIndustry?.name,
       selectedRoles,
+      requiredCriteria,
+      unneededCriteria,
       topCategories: scoredCategories.slice(0, 4),
       topCriteria,
     };
@@ -118,6 +139,8 @@ export default function App() {
     activeScreen,
     comments,
     criteria,
+    requiredCriteriaIds,
+    unneededCriteriaIds,
     scoredCategories,
     selectedIndustry,
     selectedRoles,
@@ -176,6 +199,46 @@ export default function App() {
   const handleChangeWeight = (criterionId: string, value: number) => {
     const clamped = Math.max(0, Math.min(10, Math.round(value)));
     setWeights((prev) => ({ ...prev, [criterionId]: clamped }));
+    if (clamped < 10) {
+      setRequiredCriteriaIds((prev) =>
+        prev.includes(criterionId)
+          ? prev.filter((id) => id !== criterionId)
+          : prev
+      );
+    }
+    if (clamped > 0) {
+      setUnneededCriteriaIds((prev) =>
+        prev.includes(criterionId)
+          ? prev.filter((id) => id !== criterionId)
+          : prev
+      );
+    }
+  };
+
+  const handleToggleRequired = (criterionId: string) => {
+    const isCurrentlyRequired = requiredCriteriaIds.includes(criterionId);
+    if (isCurrentlyRequired) {
+      setRequiredCriteriaIds((prev) => prev.filter((id) => id !== criterionId));
+    } else {
+      setRequiredCriteriaIds((prev) =>
+        prev.includes(criterionId) ? prev : [...prev, criterionId]
+      );
+      setUnneededCriteriaIds((prev) => prev.filter((id) => id !== criterionId));
+      setWeights((prevWeights) => ({ ...prevWeights, [criterionId]: 10 }));
+    }
+  };
+
+  const handleToggleUnneeded = (criterionId: string) => {
+    const isCurrentlyUnneeded = unneededCriteriaIds.includes(criterionId);
+    if (isCurrentlyUnneeded) {
+      setUnneededCriteriaIds((prev) => prev.filter((id) => id !== criterionId));
+    } else {
+      setUnneededCriteriaIds((prev) =>
+        prev.includes(criterionId) ? prev : [...prev, criterionId]
+      );
+      setRequiredCriteriaIds((prev) => prev.filter((id) => id !== criterionId));
+      setWeights((prevWeights) => ({ ...prevWeights, [criterionId]: 0 }));
+    }
   };
 
   const handleChangeComment = (criterionId: string, comment: string) => {
@@ -192,6 +255,8 @@ export default function App() {
       }
       return next;
     });
+    setRequiredCriteriaIds([]);
+    setUnneededCriteriaIds([]);
   };
 
   const handleAddCriterion = (label: string) => {
@@ -220,6 +285,8 @@ export default function App() {
       delete next[criterionId];
       return next;
     });
+    setRequiredCriteriaIds((prev) => prev.filter((id) => id !== criterionId));
+    setUnneededCriteriaIds((prev) => prev.filter((id) => id !== criterionId));
     setComments((prev) => {
       const next = { ...prev };
       delete next[criterionId];
@@ -233,6 +300,8 @@ export default function App() {
       resetMap[criterion.id] = 5;
     }
     setWeights(resetMap);
+    setRequiredCriteriaIds([]);
+    setUnneededCriteriaIds([]);
     setComments({});
   };
 
@@ -244,6 +313,8 @@ export default function App() {
         customRolesByIndustry,
         criteria,
         weights,
+        requiredCriteriaIds,
+        unneededCriteriaIds,
         comments,
       });
       setFeedback({
@@ -273,6 +344,8 @@ export default function App() {
 
       setCriteria(imported.criteria);
       setWeights(imported.weights);
+      setRequiredCriteriaIds(imported.requiredCriteriaIds);
+      setUnneededCriteriaIds(imported.unneededCriteriaIds);
       setComments(imported.comments);
       setSelectedIndustryId(imported.selectedIndustryId);
       setCustomRolesByIndustry(imported.customRolesByIndustry);
@@ -510,9 +583,13 @@ export default function App() {
                 <WeightingStep
                   criteria={criteria}
                   weights={weights}
+                  requiredCriteriaIds={requiredCriteriaIds}
+                  unneededCriteriaIds={unneededCriteriaIds}
                   comments={comments}
                   totalScore={totalWeightScore}
                   onChangeWeight={handleChangeWeight}
+                  onToggleRequired={handleToggleRequired}
+                  onToggleUnneeded={handleToggleUnneeded}
                   onChangeComment={handleChangeComment}
                   onApplyPreset={handleApplyPreset}
                   onAddCriterion={handleAddCriterion}
@@ -526,8 +603,12 @@ export default function App() {
                   selectedRoles={selectedRoles}
                   criteria={criteria}
                   weights={weights}
+                  requiredCriteriaIds={requiredCriteriaIds}
+                  unneededCriteriaIds={unneededCriteriaIds}
                   comments={comments}
                   totalScore={totalWeightScore}
+                  onToggleRequired={handleToggleRequired}
+                  onToggleUnneeded={handleToggleUnneeded}
                   onProceedToSelection={() => {
                     setActiveScreen('selection');
                     setFeedback(null);
@@ -571,6 +652,8 @@ export default function App() {
                 <SelectionSummary
                   topCategoryLabel={topCategoryLabel}
                   activeWeightCount={activeWeightCount}
+                  requiredCount={requiredCriteriaIds.length}
+                  unneededCount={unneededCriteriaIds.length}
                   selectedIndustry={selectedIndustry}
                   selectedRoles={selectedRoles}
                   isConfirmed={isSelectionConfirmed}

@@ -11,31 +11,50 @@ import {
 interface WeightingStepProps {
   criteria: WeightCriterion[];
   weights: Record<string, number>;
+  requiredCriteriaIds: string[];
+  unneededCriteriaIds: string[];
   comments: Record<string, string>;
   totalScore: number;
   onChangeWeight: (criterionId: string, value: number) => void;
+  onToggleRequired: (criterionId: string) => void;
+  onToggleUnneeded: (criterionId: string) => void;
   onChangeComment: (criterionId: string, comment: string) => void;
   onApplyPreset: (presetWeights: Record<string, number>) => void;
   onAddCriterion: (label: string) => void;
   onRemoveCriterion: (criterionId: string) => void;
 }
 
+type CategoryFilter = 'all' | 'required' | 'unneeded' | WeightCategoryId;
+
 export function WeightingStep({
   criteria,
   weights,
+  requiredCriteriaIds,
+  unneededCriteriaIds,
   comments,
   totalScore,
   onChangeWeight,
+  onToggleRequired,
+  onToggleUnneeded,
   onChangeComment,
   onApplyPreset,
   onAddCriterion,
   onRemoveCriterion,
 }: WeightingStepProps) {
-  const [selectedCategory, setSelectedCategory] = useState<
-    'all' | WeightCategoryId
-  >('all');
+  const [selectedCategory, setSelectedCategory] =
+    useState<CategoryFilter>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [customLabel, setCustomLabel] = useState('');
+
+  const requiredSet = useMemo(
+    () => new Set(requiredCriteriaIds),
+    [requiredCriteriaIds]
+  );
+
+  const unneededSet = useMemo(
+    () => new Set(unneededCriteriaIds),
+    [unneededCriteriaIds]
+  );
 
   const visibleCategories = useMemo(() => {
     const activeCategoryIds = new Set(criteria.map((item) => item.categoryId));
@@ -44,17 +63,30 @@ export function WeightingStep({
     );
   }, [criteria]);
 
-  const effectiveCategory = useMemo(() => {
+  const effectiveCategory = useMemo<CategoryFilter>(() => {
     if (selectedCategory === 'all') return 'all';
+    if (selectedCategory === 'required') {
+      return requiredCriteriaIds.length > 0 ? 'required' : 'all';
+    }
+    if (selectedCategory === 'unneeded') {
+      return unneededCriteriaIds.length > 0 ? 'unneeded' : 'all';
+    }
     const exists = visibleCategories.some((cat) => cat.id === selectedCategory);
     return exists ? selectedCategory : 'all';
-  }, [selectedCategory, visibleCategories]);
+  }, [
+    selectedCategory,
+    visibleCategories,
+    requiredCriteriaIds.length,
+    unneededCriteriaIds.length,
+  ]);
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
 
   const groupedCriteria = useMemo(() => {
     const categoriesToShow =
-      effectiveCategory === 'all'
+      effectiveCategory === 'all' ||
+      effectiveCategory === 'required' ||
+      effectiveCategory === 'unneeded'
         ? visibleCategories
         : visibleCategories.filter((cat) => cat.id === effectiveCategory);
 
@@ -62,6 +94,12 @@ export function WeightingStep({
       .map((category) => {
         const items = criteria.filter((item) => {
           if (item.categoryId !== category.id) return false;
+          if (effectiveCategory === 'required' && !requiredSet.has(item.id)) {
+            return false;
+          }
+          if (effectiveCategory === 'unneeded' && !unneededSet.has(item.id)) {
+            return false;
+          }
           if (!normalizedQuery) return true;
           const comment = (comments[item.id] ?? '').toLowerCase();
           return (
@@ -75,7 +113,9 @@ export function WeightingStep({
           0
         );
         const categoryPercentage =
-          totalScore > 0 ? Math.round((categoryScore / totalScore) * 1000) / 10 : 0;
+          totalScore > 0
+            ? Math.round((categoryScore / totalScore) * 1000) / 10
+            : 0;
         return { category, items, categoryPercentage };
       })
       .filter((group) => group.items.length > 0);
@@ -84,6 +124,8 @@ export function WeightingStep({
     comments,
     effectiveCategory,
     normalizedQuery,
+    requiredSet,
+    unneededSet,
     totalScore,
     visibleCategories,
     weights,
@@ -117,12 +159,12 @@ export function WeightingStep({
             自己分析・条件の重みづけ
           </h2>
           <span className="text-xs font-medium text-slate-500 tabular-nums">
-            全 {criteria.length} 項目 · 0〜10段階
+            全 {criteria.length} 項目 · 不要 ＋ 0〜10段階 ＋ 必須
           </span>
         </div>
 
         <p className="mt-2 text-sm leading-relaxed text-slate-600">
-          細分化された各項目に 0（重視しない）〜10（最優先）の重みをつけ、自分の価値観や譲れない理由を一言コメントに残しましょう。
+          細分化された各項目を 0〜10 段階で調整し、絶対に外せない条件には「必須」（10固定）、必要としない条件には「不要」（0固定）にチェックを入れてください。
         </p>
 
         <div
@@ -191,6 +233,39 @@ export function WeightingStep({
             >
               すべて（{criteria.length}）
             </button>
+
+            {requiredCriteriaIds.length > 0 && (
+              <button
+                type="button"
+                role="tab"
+                aria-selected={effectiveCategory === 'required'}
+                onClick={() => setSelectedCategory('required')}
+                className={`rounded-md px-2.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-700/30 ${
+                  effectiveCategory === 'required'
+                    ? 'bg-white text-rose-800 shadow-xs'
+                    : 'text-rose-800/80 hover:text-rose-900'
+                }`}
+              >
+                必須のみ（{requiredCriteriaIds.length}）
+              </button>
+            )}
+
+            {unneededCriteriaIds.length > 0 && (
+              <button
+                type="button"
+                role="tab"
+                aria-selected={effectiveCategory === 'unneeded'}
+                onClick={() => setSelectedCategory('unneeded')}
+                className={`rounded-md px-2.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-500/30 ${
+                  effectiveCategory === 'unneeded'
+                    ? 'bg-white text-slate-800 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                不要のみ（{unneededCriteriaIds.length}）
+              </button>
+            )}
+
             {visibleCategories.map((category) => {
               const count = criteria.filter(
                 (item) => item.categoryId === category.id
@@ -241,6 +316,8 @@ export function WeightingStep({
 
               <div className="divide-y divide-slate-100">
                 {items.map((criterion) => {
+                  const isRequired = requiredSet.has(criterion.id);
+                  const isUnneeded = unneededSet.has(criterion.id);
                   const score = weights[criterion.id] ?? 0;
                   const comment = comments[criterion.id] ?? '';
                   const percentage =
@@ -248,16 +325,31 @@ export function WeightingStep({
                       ? Math.round((score / totalScore) * 1000) / 10
                       : 0;
                   const fillPercent = (score / 10) * 100;
-                  const levelText = getWeightLabel(score);
+                  const levelText = isRequired
+                    ? '必須'
+                    : isUnneeded
+                      ? '不要'
+                      : getWeightLabel(score);
 
                   return (
-                    <div key={criterion.id} className="px-6 py-4 sm:px-8">
+                    <div
+                      key={criterion.id}
+                      className={`px-6 py-4 transition-colors sm:px-8 ${
+                        isRequired
+                          ? 'bg-rose-50/40'
+                          : isUnneeded
+                            ? 'bg-slate-100/70'
+                            : ''
+                      }`}
+                    >
                       <div className="flex flex-wrap items-start justify-between gap-3">
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-2">
                             <label
                               htmlFor={`weight-slider-${criterion.id}`}
-                              className="text-sm font-semibold text-slate-900"
+                              className={`text-sm font-semibold ${
+                                isUnneeded ? 'text-slate-500' : 'text-slate-900'
+                              }`}
                             >
                               {criterion.label}
                             </label>
@@ -279,16 +371,46 @@ export function WeightingStep({
                         </div>
 
                         <div className="flex items-baseline gap-3 text-right shrink-0">
-                          <span className="text-xs font-medium text-slate-500">
+                          <span
+                            className={`text-xs ${
+                              isRequired
+                                ? 'font-semibold text-rose-800'
+                                : isUnneeded
+                                  ? 'font-semibold text-slate-600'
+                                  : 'font-medium text-slate-500'
+                            }`}
+                          >
                             {levelText}
                           </span>
-                          <span className="w-12 text-sm font-semibold text-[#1B3B5F] tabular-nums">
+                          <span
+                            className={`w-12 text-sm font-semibold tabular-nums ${
+                              isUnneeded ? 'text-slate-400' : 'text-[#1B3B5F]'
+                            }`}
+                          >
                             {percentage.toFixed(1)}%
                           </span>
                         </div>
                       </div>
 
-                      <div className="mt-3 flex items-center gap-2.5">
+                      <div className="mt-3 flex flex-wrap items-center gap-2 sm:flex-nowrap">
+                        <label
+                          htmlFor={`weight-unneeded-${criterion.id}`}
+                          className={`inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold transition-colors select-none whitespace-nowrap shrink-0 ${
+                            isUnneeded
+                              ? 'border-slate-400 bg-slate-200/80 text-slate-800'
+                              : 'border-slate-300 bg-white text-slate-600 hover:border-slate-400 hover:bg-slate-50 hover:text-slate-900'
+                          }`}
+                        >
+                          <input
+                            id={`weight-unneeded-${criterion.id}`}
+                            type="checkbox"
+                            checked={isUnneeded}
+                            onChange={() => onToggleUnneeded(criterion.id)}
+                            className="h-3.5 w-3.5 cursor-pointer accent-slate-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-500/30"
+                          />
+                          <span>不要</span>
+                        </label>
+
                         <button
                           type="button"
                           data-pdf-ignore="true"
@@ -302,7 +424,7 @@ export function WeightingStep({
                           <Minus aria-hidden="true" className="h-3.5 w-3.5" />
                         </button>
 
-                        <div className="flex-1 py-1">
+                        <div className="min-w-[110px] flex-1 py-1">
                           <input
                             id={`weight-slider-${criterion.id}`}
                             type="range"
@@ -313,9 +435,15 @@ export function WeightingStep({
                             onChange={(e) =>
                               onChangeWeight(criterion.id, Number(e.target.value))
                             }
-                            aria-valuetext={`${score}点（${levelText}・構成比${percentage.toFixed(1)}%）`}
+                            aria-valuetext={`${
+                              isRequired ? '必須・' : isUnneeded ? '不要・' : ''
+                            }${score}点（${levelText}・構成比${percentage.toFixed(1)}%）`}
                             style={{
-                              background: `linear-gradient(to right, #1B3B5F 0%, #1B3B5F ${fillPercent}%, #E2E8F0 ${fillPercent}%, #E2E8F0 100%)`,
+                              background: `linear-gradient(to right, ${
+                                isRequired ? '#9F1239' : '#1B3B5F'
+                              } 0%, ${
+                                isRequired ? '#9F1239' : '#1B3B5F'
+                              } ${fillPercent}%, #E2E8F0 ${fillPercent}%, #E2E8F0 100%)`,
                             }}
                             className="weight-slider w-full"
                           />
@@ -341,6 +469,24 @@ export function WeightingStep({
                             / 10
                           </span>
                         </span>
+
+                        <label
+                          htmlFor={`weight-required-${criterion.id}`}
+                          className={`inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold transition-colors select-none whitespace-nowrap shrink-0 ${
+                            isRequired
+                              ? 'border-rose-300 bg-rose-100/80 text-rose-900'
+                              : 'border-slate-300 bg-white text-slate-600 hover:border-slate-400 hover:bg-slate-50 hover:text-slate-900'
+                          }`}
+                        >
+                          <input
+                            id={`weight-required-${criterion.id}`}
+                            type="checkbox"
+                            checked={isRequired}
+                            onChange={() => onToggleRequired(criterion.id)}
+                            className="h-3.5 w-3.5 cursor-pointer accent-rose-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-700/30"
+                          />
+                          <span>必須</span>
+                        </label>
                       </div>
 
                       <div className="mt-2.5 flex items-center gap-2">

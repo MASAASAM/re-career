@@ -20,6 +20,8 @@ export interface CareerSettingsPayload {
   customRolesByIndustry: Record<string, string[]>;
   customCriteria: ExportedCustomCriterion[];
   weights: Record<string, number>;
+  requiredCriteriaIds: string[];
+  unneededCriteriaIds: string[];
   comments: Record<string, string>;
 }
 
@@ -29,6 +31,8 @@ export interface ImportedCareerSettings {
   customRolesByIndustry: Record<string, string[]>;
   criteria: WeightCriterion[];
   weights: Record<string, number>;
+  requiredCriteriaIds: string[];
+  unneededCriteriaIds: string[];
   comments: Record<string, string>;
 }
 
@@ -45,6 +49,8 @@ export function exportSettingsAsJson(params: {
   customRolesByIndustry: Record<string, string[]>;
   criteria: WeightCriterion[];
   weights: Record<string, number>;
+  requiredCriteriaIds: string[];
+  unneededCriteriaIds: string[];
   comments: Record<string, string>;
 }): void {
   const customCriteria: ExportedCustomCriterion[] = params.criteria
@@ -64,6 +70,8 @@ export function exportSettingsAsJson(params: {
     customRolesByIndustry: params.customRolesByIndustry,
     customCriteria,
     weights: params.weights,
+    requiredCriteriaIds: params.requiredCriteriaIds,
+    unneededCriteriaIds: params.unneededCriteriaIds,
     comments: params.comments,
   };
 
@@ -214,6 +222,37 @@ export function parseImportedSettingsJson(
     }
   }
 
+  const validCriterionIds = new Set(criteria.map((item) => item.id));
+  const requiredCriteriaIds: string[] = [];
+  if (Array.isArray(parsed.requiredCriteriaIds)) {
+    for (const id of parsed.requiredCriteriaIds) {
+      if (
+        typeof id === 'string' &&
+        validCriterionIds.has(id) &&
+        !requiredCriteriaIds.includes(id)
+      ) {
+        requiredCriteriaIds.push(id);
+        weights[id] = 10;
+      }
+    }
+  }
+
+  const requiredIdSet = new Set(requiredCriteriaIds);
+  const unneededCriteriaIds: string[] = [];
+  if (Array.isArray(parsed.unneededCriteriaIds)) {
+    for (const id of parsed.unneededCriteriaIds) {
+      if (
+        typeof id === 'string' &&
+        validCriterionIds.has(id) &&
+        !requiredIdSet.has(id) &&
+        !unneededCriteriaIds.includes(id)
+      ) {
+        unneededCriteriaIds.push(id);
+        weights[id] = 0;
+      }
+    }
+  }
+
   const comments: Record<string, string> = {};
   if (isPlainObject(parsed.comments)) {
     for (const criterion of criteria) {
@@ -233,6 +272,8 @@ export function parseImportedSettingsJson(
     customRolesByIndustry,
     criteria,
     weights,
+    requiredCriteriaIds,
+    unneededCriteriaIds,
     comments,
   };
 }

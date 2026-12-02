@@ -22,6 +22,8 @@ export interface ChatContextSummary {
   activeScreen: string;
   selectedIndustryName?: string;
   selectedRoles: string[];
+  requiredCriteria: Array<{ label: string; comment?: string }>;
+  unneededCriteria: Array<{ label: string; comment?: string }>;
   topCategories: Array<{ label: string; averageScore: number }>;
   topCriteria: Array<{ label: string; score: number; comment?: string }>;
 }

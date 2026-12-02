@@ -20,6 +20,8 @@ interface CareerContextInput {
   activeScreen?: string;
   selectedIndustryName?: string;
   selectedRoles?: string[];
+  requiredCriteria?: Array<{ label: string; comment?: string }>;
+  unneededCriteria?: Array<{ label: string; comment?: string }>;
   topCategories?: Array<{ label: string; averageScore: number }>;
   topCriteria?: Array<{ label: string; score: number; comment?: string }>;
 }
@@ -62,6 +64,30 @@ function buildSystemInstruction(context?: CareerContextInput): string {
       contextLines.push(
         `・希望職種: ${context.selectedRoles.slice(0, 12).join('、')}`
       );
+    }
+    if (
+      Array.isArray(context.requiredCriteria) &&
+      context.requiredCriteria.length > 0
+    ) {
+      const reqSummary = context.requiredCriteria
+        .slice(0, 15)
+        .map((item) =>
+          item.comment ? `${item.label}「${item.comment}」` : item.label
+        )
+        .join('、');
+      contextLines.push(`・絶対に外せない必須条件: ${reqSummary}`);
+    }
+    if (
+      Array.isArray(context.unneededCriteria) &&
+      context.unneededCriteria.length > 0
+    ) {
+      const unneededSummary = context.unneededCriteria
+        .slice(0, 15)
+        .map((item) =>
+          item.comment ? `${item.label}「${item.comment}」` : item.label
+        )
+        .join('、');
+      contextLines.push(`・不要（必要としない）条件: ${unneededSummary}`);
     }
     if (
       Array.isArray(context.topCategories) &&
@@ -126,6 +152,40 @@ function sanitizeContext(raw: unknown): CareerContextInput | undefined {
           .filter((r): r is string => typeof r === 'string')
           .map((r) => r.slice(0, 60))
           .slice(0, 15)
+      : undefined,
+    requiredCriteria: Array.isArray(obj.requiredCriteria)
+      ? obj.requiredCriteria
+          .filter(
+            (c): c is { label: string; comment?: string } =>
+              typeof c === 'object' &&
+              c !== null &&
+              typeof (c as Record<string, unknown>).label === 'string'
+          )
+          .map((c) => ({
+            label: c.label.slice(0, 60),
+            comment:
+              typeof c.comment === 'string'
+                ? c.comment.slice(0, 100)
+                : undefined,
+          }))
+          .slice(0, 20)
+      : undefined,
+    unneededCriteria: Array.isArray(obj.unneededCriteria)
+      ? obj.unneededCriteria
+          .filter(
+            (c): c is { label: string; comment?: string } =>
+              typeof c === 'object' &&
+              c !== null &&
+              typeof (c as Record<string, unknown>).label === 'string'
+          )
+          .map((c) => ({
+            label: c.label.slice(0, 60),
+            comment:
+              typeof c.comment === 'string'
+                ? c.comment.slice(0, 100)
+                : undefined,
+          }))
+          .slice(0, 20)
       : undefined,
     topCategories: Array.isArray(obj.topCategories)
       ? obj.topCategories

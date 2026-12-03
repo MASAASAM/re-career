@@ -11,7 +11,7 @@ coverage/
 !.env.example
 
 # Local SQLite database files
-data/
+/data/
 *.sqlite
 *.sqlite3
 *.sqlite-wal

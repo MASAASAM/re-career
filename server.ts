@@ -1,6 +1,6 @@
 import 'dotenv/config';
 import express from 'express';
-import type { Request, Response } from 'express';
+import type { NextFunction, Request, Response } from 'express';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI, ThinkingLevel } from '@google/genai';
@@ -370,11 +370,100 @@ function sanitizeContext(raw: unknown): CareerContextInput | undefined {
   };
 }
 
+function isHostedCloudEnvironment(): boolean {
+  return Boolean(process.env.K_SERVICE || process.env.K_REVISION);
+}
+
+function isLocalOnlyMode(): boolean {
+  if (process.env.ALLOW_REMOTE_ACCESS === 'true') {
+    return false;
+  }
+  if (process.env.LOCAL_ONLY === 'true') {
+    return true;
+  }
+  return !isHostedCloudEnvironment();
+}
+
+function isLoopbackAddress(address: string | undefined): boolean {
+  if (!address) return false;
+  const normalized = address.trim().toLowerCase();
+  return (
+    normalized === '127.0.0.1' ||
+    normalized === '::1' ||
+    normalized === '::ffff:127.0.0.1'
+  );
+}
+
+function isLocalHostHeader(hostHeader: string | undefined): boolean {
+  if (!hostHeader) return false;
+  const trimmed = hostHeader.trim().toLowerCase();
+  return /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(trimmed);
+}
+
+function isAllowedLocalOrigin(originHeader: string | undefined): boolean {
+  if (!originHeader) return true;
+  try {
+    const parsed = new URL(originHeader);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return false;
+    }
+    const hostname = parsed.hostname.toLowerCase();
+    return (
+      hostname === 'localhost' ||
+      hostname === '127.0.0.1' ||
+      hostname === '[::1]' ||
+      hostname === '::1'
+    );
+  } catch {
+    return false;
+  }
+}
+
+function localOnlyAccessMiddleware(
+  req: Request,
+  res: Response,
+  next: NextFunction
+): void {
+  const remoteIp = req.socket.remoteAddress;
+  const hostHeader = req.headers.host;
+  const originHeader =
+    typeof req.headers.origin === 'string' ? req.headers.origin : undefined;
+
+  if (
+    !isLoopbackAddress(remoteIp) ||
+    !isLocalHostHeader(hostHeader) ||
+    !isAllowedLocalOrigin(originHeader)
+  ) {
+    if (req.path.startsWith('/api/')) {
+      res
+        .status(403)
+        .json({ error: 'ローカル環境からのアクセスのみ許可されています。' });
+      return;
+    }
+    res
+      .status(403)
+      .type('text/plain; charset=utf-8')
+      .send('Forbidden: ローカル環境からのアクセスのみ許可されています。');
+    return;
+  }
+
+  next();
+}
+
 async function startServer() {
   // Ensure local SQLite file & tables exist on startup if missing
   getDatabase();
 
+  const localOnly = isLocalOnlyMode();
+  const bindHost = localOnly ? '127.0.0.1' : '0.0.0.0';
+
   const app = express();
+  app.disable('x-powered-by');
+
+  if (localOnly) {
+    app.use(localOnlyAccessMiddleware);
+  }
+
   app.use(express.json({ limit: '1mb' }));
 
   app.get('/api/chat/status', (_req: Request, res: Response) => {
@@ -574,7 +663,10 @@ async function startServer() {
   if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: {
+        middlewareMode: true,
+        ...(localOnly ? { host: '127.0.0.1' } : {}),
+      },
       appType: 'spa',
     });
     app.use(vite.middlewares);
@@ -586,8 +678,14 @@ async function startServer() {
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
-    console.log(`Server running on http://0.0.0.0:${PORT}`);
+  app.listen(PORT, bindHost, () => {
+    if (localOnly) {
+      console.log(
+        `Server running locally on http://127.0.0.1:${PORT} (local access only)`
+      );
+    } else {
+      console.log(`Server running on http://0.0.0.0:${PORT}`);
+    }
   });
 }
 

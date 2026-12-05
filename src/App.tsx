@@ -971,7 +971,7 @@ export default function App() {
               <div
                 role="menu"
                 aria-label="PDF出力メニュー"
-                className="absolute right-0 z-30 mt-2 w-60 rounded-lg border border-[var(--theme-border)] bg-white p-1.5 shadow-lg"
+                className="absolute right-0 z-30 mt-2 w-64 rounded-lg border border-[var(--theme-border)] bg-white p-1.5 shadow-lg"
               >
                 <button
                   type="button"
@@ -983,7 +983,20 @@ export default function App() {
                     表示中の画面をPDF出力
                   </span>
                   <span className="mt-0.5 text-[11px] text-slate-500">
-                    現在のステップを見切れずA4整形
+                    サマリーと全項目を見切れずA4整形
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => void handleDownloadPdf('weights-summary')}
+                  className="mt-0.5 flex w-full flex-col items-start rounded-md px-3 py-2 text-left transition-colors hover:bg-[var(--theme-surface-soft)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--theme-ring)]"
+                >
+                  <span className="text-xs font-semibold text-slate-900">
+                    自己分析サマリーのみPDF出力
+                  </span>
+                  <span className="mt-0.5 text-[11px] text-slate-500">
+                    必須／不要・カテゴリ傾向・優先度ランキング
                   </span>
                 </button>
                 <button

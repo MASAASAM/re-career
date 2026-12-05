@@ -3,6 +3,7 @@ import { jsPDF } from 'jspdf';
 import type { IndustryOption } from '../data/industries';
 import {
   COMPANY_STATUS_OPTIONS,
+  getCompanyCompletionCount,
   getCompanyStatusLabel,
   type TargetCompany,
 } from '../data/companies';
@@ -14,7 +15,7 @@ import {
 import type { SettingsScreenId } from './settingsTransfer';
 import { computeThemeTokens, type ThemeTokens } from './themeColor';
 
-export type PdfExportScope = SettingsScreenId | 'all';
+export type PdfExportScope = SettingsScreenId | 'weights-summary' | 'all';
 
 export interface CareerPdfExportData {
   scope: PdfExportScope;
@@ -85,25 +86,31 @@ function getScopeMeta(scope: PdfExportScope): {
     case 'weights':
       return {
         title: '01. 自己分析・就職条件の重みづけ',
-        subtitle: '希望条件の優先度（0〜10段階・必須／不要）と一言コメント',
+        subtitle: '自己分析サマリーとカテゴリ別 全項目の重みづけ・コメント',
         filePrefix: '再就職_01_条件の重みづけ',
+      };
+    case 'weights-summary':
+      return {
+        title: '自己分析サマリー',
+        subtitle: '必須／不要条件・カテゴリ別の重視傾向・優先度ランキングのまとめ',
+        filePrefix: '再就職_自己分析サマリー',
       };
     case 'selection':
       return {
         title: '02–03. 希望する業界と職種',
-        subtitle: '目指す業界と複数選択した希望職種の一覧',
+        subtitle: '選択内容の確認と希望業界・職種の一覧',
         filePrefix: '再就職_02-03_業界・職種選択',
       };
     case 'companies':
       return {
         title: '04. 応募する企業の整理と面接準備',
-        subtitle: '応募候補企業ごとの条件・アピールポイント・逆質問・独自項目',
+        subtitle: '応募準備サマリーと企業ごとの条件・アピールポイント・逆質問・独自項目',
         filePrefix: '再就職_04_応募企業の準備',
       };
     case 'all':
       return {
         title: '再就職キャリア整理シート（全ステップ）',
-        subtitle: '条件の重みづけ・希望業界／職種・応募企業準備のまとめ',
+        subtitle: '自己分析サマリー・条件の重みづけ・希望業界／職種・応募企業準備のまとめ',
         filePrefix: '再就職_キャリア整理シート_全体',
       };
   }
@@ -323,6 +330,561 @@ function buildSectionBannerBlock(
   };
 }
 
+function buildSelfAnalysisSummaryBlocks(
+  data: CareerPdfExportData,
+  tokens: ThemeTokens,
+  options: {
+    includeSelectedIndustry: boolean;
+    rankingLimit: number;
+    hasDetailedListBelow: boolean;
+  }
+): PdfBlock[] {
+  const blocks: PdfBlock[] = [];
+  const requiredSet = new Set(data.requiredCriteriaIds);
+  const unneededSet = new Set(data.unneededCriteriaIds);
+
+  const totalScore = data.criteria.reduce(
+    (sum, item) => sum + (data.weights[item.id] ?? 0),
+    0
+  );
+
+  const rankedCriteria = [...data.criteria]
+    .map((criterion) => {
+      const isRequired = requiredSet.has(criterion.id);
+      const isUnneeded = !isRequired && unneededSet.has(criterion.id);
+      const score = data.weights[criterion.id] ?? 0;
+      const percentage =
+        totalScore > 0 ? Math.round((score / totalScore) * 1000) / 10 : 0;
+      const comment = (data.comments[criterion.id] ?? '').trim();
+      return {
+        ...criterion,
+        isRequired,
+        isUnneeded,
+        score,
+        percentage,
+        comment,
+      };
+    })
+    .sort((a, b) => {
+      if (a.isRequired !== b.isRequired) return a.isRequired ? -1 : 1;
+      if (a.isUnneeded !== b.isUnneeded) return a.isUnneeded ? 1 : -1;
+      return b.score - a.score;
+    });
+
+  const requiredItems = rankedCriteria.filter((item) => item.isRequired);
+  const unneededItems = rankedCriteria.filter((item) => item.isUnneeded);
+  const activeCount = rankedCriteria.filter((item) => item.score > 0).length;
+  const commentedCount = rankedCriteria.filter((item) => item.comment.length > 0).length;
+
+  const categoryBreakdown = WEIGHT_CATEGORIES.map((category) => {
+    const items = data.criteria.filter((c) => c.categoryId === category.id);
+    if (items.length === 0) return null;
+    const sum = items.reduce((acc, c) => acc + (data.weights[c.id] ?? 0), 0);
+    return {
+      category,
+      average: sum / items.length,
+      share: totalScore > 0 ? Math.round((sum / totalScore) * 1000) / 10 : 0,
+    };
+  })
+    .filter((entry): entry is NonNullable<typeof entry> => entry !== null)
+    .sort((a, b) => b.average - a.average);
+
+  // Banner: 自己分析サマリー
+  blocks.push(
+    buildSectionBannerBlock(
+      'SUMMARY',
+      '自己分析サマリー',
+      `合計 ${totalScore > 0 ? '100%' : '0%'} · 有効 ${activeCount} / ${data.criteria.length} 項目`,
+      tokens
+    )
+  );
+
+  // 4-cell key metrics
+  const statsCard = el('div', {
+    border: `1px solid ${tokens.border}`,
+    borderRadius: '8px',
+    backgroundColor: tokens.surfaceSoft,
+    padding: '10px 12px',
+  });
+  const statsGrid = el('div', {
+    display: 'grid',
+    gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
+    gap: '8px',
+  });
+  const statsItems = [
+    { label: '評価項目数', value: `${data.criteria.length} 項目` },
+    { label: '必須条件（10固定）', value: `${requiredItems.length} 件` },
+    { label: '不要条件（0固定）', value: `${unneededItems.length} 件` },
+    { label: '一言コメント記入', value: `${commentedCount} 件` },
+  ];
+  for (const stat of statsItems) {
+    const cell = el('div', {
+      backgroundColor: '#FFFFFF',
+      border: `1px solid ${tokens.borderSubtle}`,
+      borderRadius: '6px',
+      padding: '7px 9px',
+    });
+    cell.append(
+      el('div', { fontSize: '10px', color: '#64748B', fontWeight: '600' }, stat.label),
+      el(
+        'div',
+        { marginTop: '2px', fontSize: '14px', fontWeight: '700', color: '#0F172A' },
+        stat.value
+      )
+    );
+    statsGrid.append(cell);
+  }
+  statsCard.append(statsGrid);
+  blocks.push({ element: statsCard, gapAfterPx: 10 });
+
+  // 1. 必須条件（絶対に外せない項目） with full comments
+  const reqHeader = el('div', {
+    display: 'flex',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    padding: '6px 12px',
+    backgroundColor: '#FFF1F2',
+    border: '1px solid #FECDD3',
+    borderRadius: requiredItems.length > 0 ? '6px 6px 0 0' : '6px',
+  });
+  reqHeader.append(
+    el(
+      'span',
+      { fontSize: '11.5px', fontWeight: '700', color: '#9F1239' },
+      '必須条件（絶対に外せない項目）'
+    ),
+    el(
+      'span',
+      { fontSize: '11px', fontWeight: '600', color: '#881337' },
+      `${requiredItems.length} 件`
+    )
+  );
+
+  if (requiredItems.length === 0) {
+    const reqEmptyCard = el('div', {
+      border: `1px solid ${tokens.border}`,
+      borderRadius: '6px',
+      backgroundColor: '#FFFFFF',
+      padding: '8px 12px',
+    });
+    const headRow = el('div', {
+      display: 'flex',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+    });
+    headRow.append(
+      el(
+        'span',
+        { fontSize: '11.5px', fontWeight: '700', color: '#9F1239' },
+        '必須条件（絶対に外せない項目）'
+      ),
+      el('span', { fontSize: '11px', color: '#64748B' }, '0 件')
+    );
+    reqEmptyCard.append(
+      headRow,
+      el(
+        'div',
+        { marginTop: '4px', fontSize: '11px', color: '#64748B' },
+        '未設定（譲れない条件に「必須」をチェックするとここに集約されます）'
+      )
+    );
+    blocks.push({ element: reqEmptyCard, gapAfterPx: 10 });
+  } else {
+    blocks.push({ element: reqHeader, keepWithNext: true, gapAfterPx: 0 });
+    requiredItems.forEach((item, idx) => {
+      const isLast = idx === requiredItems.length - 1;
+      const row = el('div', {
+        borderLeft: '1px solid #FECDD3',
+        borderRight: '1px solid #FECDD3',
+        borderBottom: '1px solid #FECDD3',
+        borderRadius: isLast ? '0 0 6px 6px' : '0',
+        backgroundColor: '#FFFFFF',
+        padding: '7px 12px',
+      });
+      const top = el('div', {
+        display: 'flex',
+        justifyContent: 'space-between',
+        alignItems: 'baseline',
+        gap: '10px',
+      });
+      top.append(
+        el(
+          'span',
+          {
+            fontSize: '12px',
+            fontWeight: '700',
+            color: '#881337',
+            wordBreak: 'break-word',
+          },
+          item.label
+        ),
+        el(
+          'span',
+          { fontSize: '11px', fontWeight: '600', color: '#9F1239', whiteSpace: 'nowrap' },
+          `必須 · ${item.percentage.toFixed(1)}%`
+        )
+      );
+      row.append(top);
+      if (item.comment) {
+        row.append(
+          el(
+            'div',
+            {
+              marginTop: '3px',
+              fontSize: '11px',
+              lineHeight: '1.5',
+              color: '#475569',
+              whiteSpace: 'pre-wrap',
+              wordBreak: 'break-word',
+              overflowWrap: 'anywhere',
+            },
+            item.comment
+          )
+        );
+      }
+      blocks.push({ element: row, gapAfterPx: isLast ? 10 : 0 });
+    });
+  }
+
+  // 2. 不要条件（必要としない項目） with full comments
+  if (unneededItems.length > 0) {
+    const unneededHeader = el('div', {
+      display: 'flex',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      padding: '6px 12px',
+      backgroundColor: '#F1F5F9',
+      border: '1px solid #CBD5E1',
+      borderRadius: '6px 6px 0 0',
+    });
+    unneededHeader.append(
+      el(
+        'span',
+        { fontSize: '11.5px', fontWeight: '700', color: '#334155' },
+        '不要条件（必要としない項目）'
+      ),
+      el(
+        'span',
+        { fontSize: '11px', fontWeight: '600', color: '#475569' },
+        `${unneededItems.length} 件`
+      )
+    );
+    blocks.push({ element: unneededHeader, keepWithNext: true, gapAfterPx: 0 });
+
+    unneededItems.forEach((item, idx) => {
+      const isLast = idx === unneededItems.length - 1;
+      const row = el('div', {
+        borderLeft: '1px solid #CBD5E1',
+        borderRight: '1px solid #CBD5E1',
+        borderBottom: '1px solid #CBD5E1',
+        borderRadius: isLast ? '0 0 6px 6px' : '0',
+        backgroundColor: '#FFFFFF',
+        padding: '6px 12px',
+      });
+      row.append(
+        el(
+          'div',
+          {
+            fontSize: '11.5px',
+            fontWeight: '600',
+            color: '#334155',
+            wordBreak: 'break-word',
+          },
+          item.label
+        )
+      );
+      if (item.comment) {
+        row.append(
+          el(
+            'div',
+            {
+              marginTop: '2px',
+              fontSize: '11px',
+              lineHeight: '1.5',
+              color: '#64748B',
+              whiteSpace: 'pre-wrap',
+              wordBreak: 'break-word',
+              overflowWrap: 'anywhere',
+            },
+            item.comment
+          )
+        );
+      }
+      blocks.push({ element: row, gapAfterPx: isLast ? 10 : 0 });
+    });
+  }
+
+  // 3. カテゴリ別の重視傾向（平均スコア順・全カテゴリ）
+  const trendHeader = el('div', {
+    display: 'flex',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    padding: '6px 12px',
+    backgroundColor: tokens.surfaceSub,
+    border: `1px solid ${tokens.border}`,
+    borderRadius: '6px 6px 0 0',
+  });
+  trendHeader.append(
+    el(
+      'span',
+      { fontSize: '11.5px', fontWeight: '700', color: '#0F172A' },
+      'カテゴリ別の重視傾向'
+    ),
+    el('span', { fontSize: '10.5px', color: '#475569' }, '平均スコア順')
+  );
+  blocks.push({ element: trendHeader, keepWithNext: true, gapAfterPx: 0 });
+
+  if (totalScore === 0) {
+    const emptyTrend = el(
+      'div',
+      {
+        borderLeft: `1px solid ${tokens.border}`,
+        borderRight: `1px solid ${tokens.border}`,
+        borderBottom: `1px solid ${tokens.border}`,
+        borderRadius: '0 0 6px 6px',
+        backgroundColor: '#FFFFFF',
+        padding: '10px 12px',
+        fontSize: '11px',
+        color: '#64748B',
+      },
+      '各項目に重みをつけると、価値観の傾向が表示されます。'
+    );
+    blocks.push({ element: emptyTrend, gapAfterPx: 10 });
+  } else {
+    categoryBreakdown.forEach((entry, idx) => {
+      const isLast = idx === categoryBreakdown.length - 1;
+      const row = el('div', {
+        borderLeft: `1px solid ${tokens.border}`,
+        borderRight: `1px solid ${tokens.border}`,
+        borderBottom: `1px solid ${tokens.border}`,
+        borderRadius: isLast ? '0 0 6px 6px' : '0',
+        backgroundColor: '#FFFFFF',
+        padding: '7px 12px',
+      });
+      const labelLine = el('div', {
+        display: 'flex',
+        justifyContent: 'space-between',
+        alignItems: 'baseline',
+        gap: '10px',
+        fontSize: '11.5px',
+      });
+      labelLine.append(
+        el('span', { fontWeight: '600', color: '#0F172A' }, entry.category.label),
+        el(
+          'span',
+          { color: '#475569', whiteSpace: 'nowrap', fontSize: '11px' },
+          `平均 ${entry.average.toFixed(1)} · ${entry.share.toFixed(1)}%`
+        )
+      );
+      const track = el('div', {
+        marginTop: '4px',
+        height: '6px',
+        width: '100%',
+        borderRadius: '999px',
+        backgroundColor: tokens.sliderTrack,
+        overflow: 'hidden',
+      });
+      track.append(
+        el('div', {
+          height: '100%',
+          width: `${Math.min(100, (entry.average / 10) * 100)}%`,
+          borderRadius: '999px',
+          backgroundColor: tokens.primary,
+        })
+      );
+      row.append(labelLine, track);
+      blocks.push({ element: row, gapAfterPx: isLast ? 10 : 0 });
+    });
+  }
+
+  // 4. 個別項目の優先度ランキング
+  const effectiveLimit = Math.max(options.rankingLimit, requiredItems.length);
+  const displayedRankings = rankedCriteria.slice(0, effectiveLimit);
+
+  const rankHeader = el('div', {
+    display: 'flex',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    padding: '6px 12px',
+    backgroundColor: tokens.surfaceSub,
+    border: `1px solid ${tokens.border}`,
+    borderRadius: '6px 6px 0 0',
+  });
+  rankHeader.append(
+    el(
+      'span',
+      { fontSize: '11.5px', fontWeight: '700', color: '#0F172A' },
+      `個別項目の優先度ランキング（上位 ${displayedRankings.length} 件）`
+    ),
+    el(
+      'span',
+      { fontSize: '10.5px', color: '#475569' },
+      `有効 ${activeCount} / ${data.criteria.length} · コメント ${commentedCount} 件`
+    )
+  );
+  blocks.push({ element: rankHeader, keepWithNext: true, gapAfterPx: 0 });
+
+  if (totalScore === 0) {
+    const emptyRank = el(
+      'div',
+      {
+        borderLeft: `1px solid ${tokens.border}`,
+        borderRight: `1px solid ${tokens.border}`,
+        borderBottom: `1px solid ${tokens.border}`,
+        borderRadius: '0 0 6px 6px',
+        backgroundColor: '#FFFFFF',
+        padding: '10px 12px',
+        fontSize: '11px',
+        color: '#64748B',
+      },
+      'いずれかの項目を 1 以上に設定すると、優先順位が表示されます。'
+    );
+    blocks.push({ element: emptyRank, gapAfterPx: 12 });
+  } else {
+    const hasFooterNote =
+      options.hasDetailedListBelow &&
+      rankedCriteria.length > displayedRankings.length;
+
+    displayedRankings.forEach((item, idx) => {
+      const isLast = idx === displayedRankings.length - 1 && !hasFooterNote;
+      const row = el('div', {
+        borderLeft: `1px solid ${tokens.border}`,
+        borderRight: `1px solid ${tokens.border}`,
+        borderBottom: `1px solid ${tokens.border}`,
+        borderRadius: isLast ? '0 0 6px 6px' : '0',
+        backgroundColor: item.isRequired ? '#FFF8F8' : '#FFFFFF',
+        padding: '6px 12px',
+      });
+      const line = el('div', {
+        display: 'flex',
+        justifyContent: 'space-between',
+        alignItems: 'baseline',
+        gap: '10px',
+        fontSize: '11.5px',
+      });
+      const left = el('div', {
+        flex: '1 1 0%',
+        minWidth: '0',
+        wordBreak: 'break-word',
+        color: item.isUnneeded ? '#64748B' : '#0F172A',
+        fontWeight: '600',
+      });
+      left.append(
+        el('span', { color: '#64748B', marginRight: '6px' }, `${idx + 1}.`),
+        el('span', {}, item.label)
+      );
+
+      const right = el('div', {
+        whiteSpace: 'nowrap',
+        flexShrink: '0',
+        fontSize: '11px',
+        color: '#475569',
+      });
+      const scoreBadgeText = item.isRequired
+        ? '必須'
+        : item.isUnneeded
+          ? '不要'
+          : `${item.score}/10`;
+      right.append(
+        el(
+          'span',
+          {
+            fontWeight: '700',
+            color: item.isRequired
+              ? '#9F1239'
+              : item.isUnneeded
+                ? '#64748B'
+                : '#0F172A',
+          },
+          scoreBadgeText
+        ),
+        el('span', { margin: '0 4px', color: '#CBD5E1' }, '·'),
+        el('span', {}, `${item.percentage.toFixed(1)}%`)
+      );
+
+      line.append(left, right);
+      row.append(line);
+
+      if (item.comment) {
+        row.append(
+          el(
+            'div',
+            {
+              marginTop: '3px',
+              paddingLeft: '16px',
+              fontSize: '10.5px',
+              lineHeight: '1.45',
+              color: '#475569',
+              whiteSpace: 'pre-wrap',
+              wordBreak: 'break-word',
+              overflowWrap: 'anywhere',
+            },
+            item.comment
+          )
+        );
+      }
+
+      blocks.push({ element: row, gapAfterPx: isLast ? 12 : 0 });
+    });
+
+    if (hasFooterNote) {
+      const noteRow = el(
+        'div',
+        {
+          borderLeft: `1px solid ${tokens.border}`,
+          borderRight: `1px solid ${tokens.border}`,
+          borderBottom: `1px solid ${tokens.border}`,
+          borderRadius: '0 0 6px 6px',
+          backgroundColor: tokens.surfaceSoft,
+          padding: '6px 12px',
+          fontSize: '10.5px',
+          color: '#475569',
+        },
+        `※ 全 ${rankedCriteria.length} 項目の詳細は、以降の「カテゴリ別 全項目一覧」に記載しています。`
+      );
+      blocks.push({ element: noteRow, gapAfterPx: 14 });
+    }
+  }
+
+  // 5. 選択中の業界・職種 (when exporting weights or summary standalone)
+  if (options.includeSelectedIndustry && data.selectedIndustry) {
+    const indCard = el('div', {
+      border: `1px solid ${tokens.border}`,
+      borderRadius: '8px',
+      backgroundColor: '#FFFFFF',
+      padding: '10px 14px',
+    });
+    indCard.append(
+      el(
+        'div',
+        { fontSize: '10.5px', fontWeight: '700', color: tokens.ink },
+        '02–03. 選択中の業界・職種'
+      ),
+      el(
+        'div',
+        { marginTop: '4px', fontSize: '13px', fontWeight: '700', color: '#0F172A' },
+        data.selectedIndustry.name
+      ),
+      el(
+        'div',
+        {
+          marginTop: '3px',
+          fontSize: '11.5px',
+          lineHeight: '1.5',
+          color: '#475569',
+          wordBreak: 'break-word',
+        },
+        data.selectedRoles.length > 0
+          ? data.selectedRoles.join(' · ')
+          : '職種は未選択です'
+      )
+    );
+    blocks.push({ element: indCard, gapAfterPx: 14 });
+  }
+
+  return blocks;
+}
+
 function buildWeightsBlocks(
   data: CareerPdfExportData,
   tokens: ThemeTokens,
@@ -336,9 +898,6 @@ function buildWeightsBlocks(
     (sum, item) => sum + (data.weights[item.id] ?? 0),
     0
   );
-  const commentedCount = data.criteria.filter(
-    (item) => (data.comments[item.id] ?? '').trim().length > 0
-  ).length;
 
   if (includeSectionBanner) {
     blocks.push(
@@ -351,106 +910,25 @@ function buildWeightsBlocks(
     );
   }
 
-  // Summary card
-  const summaryCard = el('div', {
-    border: `1px solid ${tokens.border}`,
-    borderRadius: '8px',
-    backgroundColor: tokens.surfaceSoft,
-    padding: '12px 14px',
-  });
+  // Always print the complete 自己分析サマリー first
+  blocks.push(
+    ...buildSelfAnalysisSummaryBlocks(data, tokens, {
+      includeSelectedIndustry: data.scope === 'weights',
+      rankingLimit: 10,
+      hasDetailedListBelow: true,
+    })
+  );
 
-  const statsGrid = el('div', {
-    display: 'grid',
-    gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
-    gap: '8px',
-  });
+  // Detailed category-by-category full breakdown
+  blocks.push(
+    buildSectionBannerBlock(
+      'DETAIL',
+      'カテゴリ別 全項目一覧',
+      `全 ${data.criteria.length} 項目`,
+      tokens
+    )
+  );
 
-  const statsItems = [
-    { label: '評価項目数', value: `${data.criteria.length} 項目` },
-    { label: '必須条件（10固定）', value: `${data.requiredCriteriaIds.length} 件` },
-    { label: '不要条件（0固定）', value: `${data.unneededCriteriaIds.length} 件` },
-    { label: '一言コメント記入', value: `${commentedCount} 件` },
-  ];
-
-  for (const stat of statsItems) {
-    const cell = el('div', {
-      backgroundColor: '#FFFFFF',
-      border: `1px solid ${tokens.borderSubtle}`,
-      borderRadius: '6px',
-      padding: '8px 10px',
-    });
-    cell.append(
-      el('div', { fontSize: '10px', color: '#64748B', fontWeight: '600' }, stat.label),
-      el(
-        'div',
-        {
-          marginTop: '2px',
-          fontSize: '14px',
-          fontWeight: '700',
-          color: '#0F172A',
-        },
-        stat.value
-      )
-    );
-    statsGrid.append(cell);
-  }
-  summaryCard.append(statsGrid);
-
-  const requiredItems = data.criteria.filter((c) => requiredSet.has(c.id));
-  if (requiredItems.length > 0) {
-    const reqWrap = el('div', { marginTop: '10px' });
-    reqWrap.append(
-      el(
-        'div',
-        {
-          fontSize: '11px',
-          fontWeight: '700',
-          color: tokens.ink,
-          marginBottom: '5px',
-        },
-        '絶対に外せない必須条件'
-      )
-    );
-    const chipRow = el('div', {
-      display: 'flex',
-      flexWrap: 'wrap',
-      gap: '5px',
-    });
-    for (const item of requiredItems) {
-      chipRow.append(createBadge(item.label, tokens.primary, tokens.onPrimary));
-    }
-    reqWrap.append(chipRow);
-    summaryCard.append(reqWrap);
-  }
-
-  const unneededItems = data.criteria.filter((c) => unneededSet.has(c.id));
-  if (unneededItems.length > 0) {
-    const unneededWrap = el('div', { marginTop: '10px' });
-    unneededWrap.append(
-      el(
-        'div',
-        {
-          fontSize: '11px',
-          fontWeight: '700',
-          color: '#475569',
-          marginBottom: '5px',
-        },
-        '不要（必要としない）条件'
-      )
-    );
-    const chipRow = el('div', {
-      display: 'flex',
-      flexWrap: 'wrap',
-      gap: '5px',
-    });
-    for (const item of unneededItems) {
-      chipRow.append(createBadge(item.label, '#E2E8F0', '#334155'));
-    }
-    unneededWrap.append(chipRow);
-    summaryCard.append(unneededWrap);
-  }
-
-  // Top 4 categories bar summary
   const categoryStats = WEIGHT_CATEGORIES.map((category) => {
     const items = data.criteria.filter((c) => c.categoryId === category.id);
     if (items.length === 0) return null;
@@ -462,60 +940,6 @@ function buildWeightsBlocks(
       share: totalScore > 0 ? Math.round((sum / totalScore) * 1000) / 10 : 0,
     };
   }).filter((entry): entry is NonNullable<typeof entry> => entry !== null);
-
-  const topCategories = [...categoryStats]
-    .sort((a, b) => b.average - a.average)
-    .slice(0, 4);
-
-  if (topCategories.length > 0) {
-    const catWrap = el('div', {
-      marginTop: '10px',
-      paddingTop: '8px',
-      borderTop: `1px solid ${tokens.borderSubtle}`,
-    });
-    catWrap.append(
-      el(
-        'div',
-        {
-          fontSize: '11px',
-          fontWeight: '700',
-          color: '#334155',
-          marginBottom: '5px',
-        },
-        '重視しているカテゴリ上位'
-      )
-    );
-    const catGrid = el('div', {
-      display: 'grid',
-      gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
-      gap: '6px 14px',
-    });
-    for (const entry of topCategories) {
-      const row = el('div', {
-        display: 'flex',
-        justifyContent: 'space-between',
-        alignItems: 'center',
-        fontSize: '11px',
-        color: '#1E293B',
-      });
-      row.append(
-        el('span', { fontWeight: '600' }, entry.category.label),
-        el(
-          'span',
-          { color: tokens.ink, fontWeight: '700', whiteSpace: 'nowrap' },
-          `平均 ${entry.average.toFixed(1)} / 10`
-        )
-      );
-      catGrid.append(row);
-    }
-    catWrap.append(catGrid);
-    summaryCard.append(catWrap);
-  }
-
-  blocks.push({
-    element: summaryCard,
-    gapAfterPx: 14,
-  });
 
   // Category groups & atomic criterion rows
   for (const group of categoryStats) {
@@ -743,6 +1167,77 @@ function buildSelectionBlocks(
         tokens
       )
     );
+  }
+
+  // Dynamic selection confirmation summary (when exporting selection standalone)
+  if (data.scope === 'selection') {
+    const activeWeightCount = data.criteria.filter(
+      (c) => (data.weights[c.id] ?? 0) > 0
+    ).length;
+    const topCategory = WEIGHT_CATEGORIES.map((category) => {
+      const items = data.criteria.filter((c) => c.categoryId === category.id);
+      if (items.length === 0) return null;
+      const avg =
+        items.reduce((acc, c) => acc + (data.weights[c.id] ?? 0), 0) /
+        items.length;
+      return { label: category.label, avg };
+    })
+      .filter((entry): entry is NonNullable<typeof entry> => entry !== null)
+      .sort((a, b) => b.avg - a.avg)[0];
+
+    const stepProgress = data.selectedIndustry
+      ? data.selectedRoles.length > 0
+        ? '3 / 3 入力済'
+        : '2 / 3 入力済'
+      : '1 / 3 入力済';
+
+    const confirmCard = el('div', {
+      border: `1px solid ${tokens.border}`,
+      borderRadius: '8px',
+      backgroundColor: tokens.surfaceSoft,
+      padding: '12px 16px',
+    });
+    const confirmHead = el('div', {
+      display: 'flex',
+      justifyContent: 'space-between',
+      alignItems: 'baseline',
+      gap: '10px',
+    });
+    confirmHead.append(
+      el(
+        'div',
+        { fontSize: '12px', fontWeight: '700', color: '#0F172A' },
+        '選択内容の確認（サマリー）'
+      ),
+      el('div', { fontSize: '11px', color: '#475569' }, stepProgress)
+    );
+    confirmCard.append(confirmHead);
+
+    const summaryParts: string[] = [];
+    if (data.requiredCriteriaIds.length > 0) {
+      summaryParts.push(`必須 ${data.requiredCriteriaIds.length} 件`);
+    }
+    if (data.unneededCriteriaIds.length > 0) {
+      summaryParts.push(`不要 ${data.unneededCriteriaIds.length} 件`);
+    }
+    if (topCategory && activeWeightCount > 0) {
+      summaryParts.push(`最重視：${topCategory.label}`);
+      summaryParts.push(`有効 ${activeWeightCount} 項目`);
+    }
+
+    confirmCard.append(
+      el(
+        'div',
+        {
+          marginTop: '6px',
+          fontSize: '11.5px',
+          color: '#334155',
+          lineHeight: '1.5',
+        },
+        `01. 条件の重みづけ：${summaryParts.length > 0 ? summaryParts.join(' · ') : '未設定'}`
+      )
+    );
+    blocks.push({ element: confirmCard, gapAfterPx: 12 });
   }
 
   // Industry block
@@ -1006,6 +1501,105 @@ function buildCompaniesBlocks(
     statusGrid.append(cell);
   }
   statusCard.append(statusGrid);
+
+  // Company completion progress list inside 応募準備サマリー
+  if (data.companies.length > 0) {
+    const progressWrap = el('div', {
+      marginTop: '10px',
+      paddingTop: '8px',
+      borderTop: `1px solid ${tokens.borderSubtle}`,
+    });
+    progressWrap.append(
+      el(
+        'div',
+        {
+          fontSize: '11px',
+          fontWeight: '700',
+          color: '#334155',
+          marginBottom: '5px',
+        },
+        '登録企業一覧・記入進捗'
+      )
+    );
+    const listGrid = el('div', {
+      display: 'grid',
+      gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+      gap: '5px 12px',
+    });
+    data.companies.forEach((company, idx) => {
+      const { filled, total } = getCompanyCompletionCount(company);
+      const itemRow = el('div', {
+        display: 'flex',
+        justifyContent: 'space-between',
+        alignItems: 'baseline',
+        gap: '8px',
+        fontSize: '11px',
+        color: '#1E293B',
+      });
+      itemRow.append(
+        el(
+          'span',
+          {
+            fontWeight: '600',
+            wordBreak: 'break-word',
+          },
+          `${idx + 1}. ${company.name.trim() || '（企業名未入力）'}（${getCompanyStatusLabel(company.status)}）`
+        ),
+        el(
+          'span',
+          { color: tokens.ink, fontWeight: '700', whiteSpace: 'nowrap' },
+          `${filled}/${total}`
+        )
+      );
+      listGrid.append(itemRow);
+    });
+    progressWrap.append(listGrid);
+    statusCard.append(progressWrap);
+  }
+
+  // Self-analysis axis reminder inside 応募準備サマリー (when exporting companies standalone)
+  if (data.scope === 'companies') {
+    const requiredSet = new Set(data.requiredCriteriaIds);
+    const reqLabels = data.criteria
+      .filter((c) => requiredSet.has(c.id))
+      .map((c) => c.label);
+
+    const axisWrap = el('div', {
+      marginTop: '10px',
+      paddingTop: '8px',
+      borderTop: `1px solid ${tokens.borderSubtle}`,
+      fontSize: '11px',
+      lineHeight: '1.55',
+      color: '#334155',
+    });
+    axisWrap.append(
+      el(
+        'div',
+        { fontWeight: '700', color: tokens.ink, marginBottom: '3px' },
+        'あなたの自己分析の軸'
+      ),
+      el(
+        'div',
+        { wordBreak: 'break-word' },
+        `必須条件：${reqLabels.length > 0 ? reqLabels.join(' · ') : '未設定'}`
+      ),
+      el(
+        'div',
+        { wordBreak: 'break-word' },
+        `目指す業界・職種：${
+          data.selectedIndustry
+            ? `${data.selectedIndustry.name}${
+                data.selectedRoles.length > 0
+                  ? `（${data.selectedRoles.join(' · ')}）`
+                  : ''
+              }`
+            : '未選択'
+        }`
+      )
+    );
+    statusCard.append(axisWrap);
+  }
+
   blocks.push({ element: statusCard, gapAfterPx: 14 });
 
   if (data.companies.length === 0) {
@@ -1283,6 +1877,15 @@ export async function exportCareerDataToA4Pdf(
     buildDocumentHeaderBlock(data.scope, tokens, now),
   ];
 
+  if (data.scope === 'weights-summary') {
+    blocks.push(
+      ...buildSelfAnalysisSummaryBlocks(data, tokens, {
+        includeSelectedIndustry: true,
+        rankingLimit: 20,
+        hasDetailedListBelow: false,
+      })
+    );
+  }
   if (data.scope === 'weights' || data.scope === 'all') {
     blocks.push(
       ...buildWeightsBlocks(data, tokens, data.scope === 'all')

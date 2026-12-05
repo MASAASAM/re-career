@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
 import {
   CheckCircle2,
+  ChevronDown,
   Download,
   FileDown,
   Loader2,
@@ -31,7 +32,10 @@ import {
   GeminiChatWidget,
   type ChatContextSummary,
 } from './components/GeminiChatWidget';
-import { exportElementToA4Pdf } from './utils/exportPdf';
+import {
+  exportCareerDataToA4Pdf,
+  type PdfExportScope,
+} from './utils/exportPdf';
 import {
   exportSettingsAsJson,
   parseImportedSettingsJson,
@@ -107,8 +111,33 @@ export default function App() {
   );
   const printableAreaRef = useRef<HTMLElement | null>(null);
   const importFileInputRef = useRef<HTMLInputElement | null>(null);
+  const pdfMenuRef = useRef<HTMLDivElement | null>(null);
   const [isExportingPdf, setIsExportingPdf] = useState<boolean>(false);
+  const [isPdfMenuOpen, setIsPdfMenuOpen] = useState<boolean>(false);
   const [feedback, setFeedback] = useState<FeedbackBanner | null>(null);
+
+  useEffect(() => {
+    if (!isPdfMenuOpen) return;
+    const handlePointerDown = (event: MouseEvent) => {
+      if (
+        pdfMenuRef.current &&
+        !pdfMenuRef.current.contains(event.target as Node)
+      ) {
+        setIsPdfMenuOpen(false);
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setIsPdfMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isPdfMenuOpen]);
 
   useEffect(() => {
     applyThemeTokensToDocument(themeColor);
@@ -816,21 +845,31 @@ export default function App() {
     }
   };
 
-  const handleDownloadPdf = async () => {
-    const target = printableAreaRef.current;
-    if (!target || isExportingPdf) return;
+  const handleDownloadPdf = async (scope: PdfExportScope = activeScreen) => {
+    if (isExportingPdf) return;
 
+    setIsPdfMenuOpen(false);
     setIsExportingPdf(true);
     setFeedback(null);
 
     try {
-      const prefix =
-        activeScreen === 'weights'
-          ? '再就職_01_条件の重みづけ'
-          : activeScreen === 'selection'
-            ? '再就職_02-03_業界・職種選択'
-            : '再就職_04_応募企業の準備';
-      await exportElementToA4Pdf(target, prefix);
+      const filename = await exportCareerDataToA4Pdf({
+        scope,
+        themeColor,
+        criteria,
+        weights,
+        requiredCriteriaIds,
+        unneededCriteriaIds,
+        comments,
+        selectedIndustry,
+        selectedRoles,
+        isSelectionConfirmed,
+        companies,
+      });
+      setFeedback({
+        type: 'success',
+        message: `A4 PDF（${filename}）を出力しました。`,
+      });
     } catch {
       setFeedback({
         type: 'error',
@@ -900,20 +939,68 @@ export default function App() {
             </button>
           </nav>
 
-          <div className="shrink-0">
-            <button
-              type="button"
-              onClick={handleDownloadPdf}
-              disabled={isExportingPdf}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--theme-primary)] px-4 py-2 text-xs font-semibold text-[var(--theme-on-primary)] transition-colors hover:bg-[var(--theme-primary-hover)] disabled:cursor-wait disabled:opacity-70 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--theme-ring)] focus-visible:ring-offset-1"
-            >
-              {isExportingPdf ? (
-                <Loader2 aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
-              ) : (
-                <FileDown aria-hidden="true" className="h-3.5 w-3.5" />
-              )}
-              <span>{isExportingPdf ? 'PDF作成中...' : 'A4 PDFダウンロード'}</span>
-            </button>
+          <div ref={pdfMenuRef} className="relative shrink-0">
+            <div className="inline-flex items-stretch rounded-lg bg-[var(--theme-primary)] text-[var(--theme-on-primary)]">
+              <button
+                type="button"
+                onClick={() => void handleDownloadPdf(activeScreen)}
+                disabled={isExportingPdf}
+                className="inline-flex items-center gap-1.5 rounded-l-lg px-3.5 py-2 text-xs font-semibold transition-colors hover:bg-[var(--theme-primary-hover)] disabled:cursor-wait disabled:opacity-70 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--theme-ring)] focus-visible:ring-offset-1"
+              >
+                {isExportingPdf ? (
+                  <Loader2 aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <FileDown aria-hidden="true" className="h-3.5 w-3.5" />
+                )}
+                <span>{isExportingPdf ? 'PDF作成中...' : 'A4 PDF出力'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsPdfMenuOpen((prev) => !prev)}
+                disabled={isExportingPdf}
+                aria-expanded={isPdfMenuOpen}
+                aria-haspopup="menu"
+                aria-label="PDF出力範囲を選択"
+                className="inline-flex items-center justify-center rounded-r-lg border-l border-white/20 px-2 py-2 transition-colors hover:bg-[var(--theme-primary-hover)] disabled:cursor-wait disabled:opacity-70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--theme-ring)] focus-visible:ring-offset-1"
+              >
+                <ChevronDown aria-hidden="true" className="h-3.5 w-3.5" />
+              </button>
+            </div>
+
+            {isPdfMenuOpen && (
+              <div
+                role="menu"
+                aria-label="PDF出力メニュー"
+                className="absolute right-0 z-30 mt-2 w-60 rounded-lg border border-[var(--theme-border)] bg-white p-1.5 shadow-lg"
+              >
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => void handleDownloadPdf(activeScreen)}
+                  className="flex w-full flex-col items-start rounded-md px-3 py-2 text-left transition-colors hover:bg-[var(--theme-surface-soft)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--theme-ring)]"
+                >
+                  <span className="text-xs font-semibold text-slate-900">
+                    表示中の画面をPDF出力
+                  </span>
+                  <span className="mt-0.5 text-[11px] text-slate-500">
+                    現在のステップを見切れずA4整形
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => void handleDownloadPdf('all')}
+                  className="mt-0.5 flex w-full flex-col items-start rounded-md px-3 py-2 text-left transition-colors hover:bg-[var(--theme-surface-soft)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--theme-ring)]"
+                >
+                  <span className="text-xs font-semibold text-slate-900">
+                    全ステップをまとめてPDF出力
+                  </span>
+                  <span className="mt-0.5 text-[11px] text-slate-500">
+                    01〜04すべてを1つのA4 PDFに統合
+                  </span>
+                </button>
+              </div>
+            )}
           </div>
         </div>
 

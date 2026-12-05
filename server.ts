@@ -10,7 +10,7 @@ import {
   loadCareerState,
   sanitizePersistedState,
   saveCareerState,
-} from './db';
+} from './db.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -371,7 +371,27 @@ function sanitizeContext(raw: unknown): CareerContextInput | undefined {
 }
 
 function isHostedCloudEnvironment(): boolean {
-  return Boolean(process.env.K_SERVICE || process.env.K_REVISION);
+  if (
+    process.env.K_SERVICE ||
+    process.env.K_REVISION ||
+    process.env.K_CONFIGURATION ||
+    process.env.CLOUD_RUN_JOB
+  ) {
+    return true;
+  }
+  const appUrl = process.env.APP_URL?.trim();
+  if (appUrl && appUrl !== 'MY_APP_URL') {
+    try {
+      const parsed = new URL(appUrl);
+      const host = parsed.hostname.toLowerCase();
+      if (host !== 'localhost' && host !== '127.0.0.1' && host !== '::1') {
+        return true;
+      }
+    } catch {
+      // Ignore malformed APP_URL
+    }
+  }
+  return false;
 }
 
 function isLocalOnlyMode(): boolean {

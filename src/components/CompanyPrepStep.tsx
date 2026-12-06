@@ -1,9 +1,12 @@
-import { useMemo, useState, type FormEvent } from 'react';
+import { useMemo, useState, type DragEvent, type FormEvent } from 'react';
 import {
+  ArrowDown,
+  ArrowUp,
   Building2,
   ChevronDown,
   ChevronUp,
   ExternalLink,
+  GripVertical,
   Plus,
   Search,
   Trash2,
@@ -27,6 +30,12 @@ interface CompanyPrepStepProps {
     patch: Partial<Omit<TargetCompany, 'id' | 'customFields'>>
   ) => void;
   onRemoveCompany: (companyId: string) => void;
+  onMoveCompany: (
+    companyId: string,
+    direction: 'up' | 'down',
+    visibleIds?: string[]
+  ) => void;
+  onReorderCompany: (sourceId: string, targetId: string) => void;
   onAddCustomField: (companyId: string, label: string) => void;
   onUpdateCustomField: (
     companyId: string,
@@ -34,6 +43,16 @@ interface CompanyPrepStepProps {
     patch: { label?: string; value?: string }
   ) => void;
   onRemoveCustomField: (companyId: string, fieldId: string) => void;
+  onMoveCustomField: (
+    companyId: string,
+    fieldId: string,
+    direction: 'up' | 'down'
+  ) => void;
+  onReorderCustomField: (
+    companyId: string,
+    sourceFieldId: string,
+    targetFieldId: string
+  ) => void;
 }
 
 type StatusFilter = 'all' | CompanyStatus;
@@ -45,9 +64,13 @@ export function CompanyPrepStep({
   onAddCompany,
   onUpdateCompany,
   onRemoveCompany,
+  onMoveCompany,
+  onReorderCompany,
   onAddCustomField,
   onUpdateCustomField,
   onRemoveCustomField,
+  onMoveCustomField,
+  onReorderCustomField,
 }: CompanyPrepStepProps) {
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [searchQuery, setSearchQuery] = useState('');
@@ -56,6 +79,24 @@ export function CompanyPrepStep({
     string | null
   >(null);
   const [newFieldLabel, setNewFieldLabel] = useState('');
+  const [armedCompanyDragId, setArmedCompanyDragId] = useState<string | null>(
+    null
+  );
+  const [draggedCompanyId, setDraggedCompanyId] = useState<string | null>(null);
+  const [dragOverCompanyId, setDragOverCompanyId] = useState<string | null>(
+    null
+  );
+  const [armedFieldDragKey, setArmedFieldDragKey] = useState<string | null>(
+    null
+  );
+  const [draggedField, setDraggedField] = useState<{
+    companyId: string;
+    fieldId: string;
+  } | null>(null);
+  const [dragOverField, setDragOverField] = useState<{
+    companyId: string;
+    fieldId: string;
+  } | null>(null);
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
 
@@ -114,6 +155,113 @@ export function CompanyPrepStep({
     setAddingFieldCompanyId(null);
   };
 
+  const visibleCompanyIds = useMemo(
+    () => filteredCompanies.map((item) => item.id),
+    [filteredCompanies]
+  );
+
+  const resetCompanyDrag = () => {
+    setArmedCompanyDragId(null);
+    setDraggedCompanyId(null);
+    setDragOverCompanyId(null);
+  };
+
+  const handleCompanyDragStart = (
+    e: DragEvent<HTMLElement>,
+    companyId: string
+  ) => {
+    if (armedCompanyDragId !== companyId) {
+      e.preventDefault();
+      return;
+    }
+    setDraggedCompanyId(companyId);
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('text/plain', companyId);
+  };
+
+  const handleCompanyDragOver = (
+    e: DragEvent<HTMLElement>,
+    targetCompanyId: string
+  ) => {
+    if (!draggedCompanyId || draggedCompanyId === targetCompanyId) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+    if (dragOverCompanyId !== targetCompanyId) {
+      setDragOverCompanyId(targetCompanyId);
+    }
+  };
+
+  const handleCompanyDrop = (
+    e: DragEvent<HTMLElement>,
+    targetCompanyId: string
+  ) => {
+    if (!draggedCompanyId) return;
+    e.preventDefault();
+    if (draggedCompanyId !== targetCompanyId) {
+      onReorderCompany(draggedCompanyId, targetCompanyId);
+    }
+    resetCompanyDrag();
+  };
+
+  const resetFieldDrag = () => {
+    setArmedFieldDragKey(null);
+    setDraggedField(null);
+    setDragOverField(null);
+  };
+
+  const handleFieldDragStart = (
+    e: DragEvent<HTMLDivElement>,
+    companyId: string,
+    fieldId: string
+  ) => {
+    const key = `${companyId}:${fieldId}`;
+    if (armedFieldDragKey !== key) {
+      e.preventDefault();
+      return;
+    }
+    e.stopPropagation();
+    setDraggedField({ companyId, fieldId });
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('text/plain', key);
+  };
+
+  const handleFieldDragOver = (
+    e: DragEvent<HTMLDivElement>,
+    companyId: string,
+    targetFieldId: string
+  ) => {
+    if (
+      !draggedField ||
+      draggedField.companyId !== companyId ||
+      draggedField.fieldId === targetFieldId
+    ) {
+      return;
+    }
+    e.preventDefault();
+    e.stopPropagation();
+    e.dataTransfer.dropEffect = 'move';
+    if (
+      dragOverField?.companyId !== companyId ||
+      dragOverField?.fieldId !== targetFieldId
+    ) {
+      setDragOverField({ companyId, fieldId: targetFieldId });
+    }
+  };
+
+  const handleFieldDrop = (
+    e: DragEvent<HTMLDivElement>,
+    companyId: string,
+    targetFieldId: string
+  ) => {
+    if (!draggedField || draggedField.companyId !== companyId) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (draggedField.fieldId !== targetFieldId) {
+      onReorderCustomField(companyId, draggedField.fieldId, targetFieldId);
+    }
+    resetFieldDrag();
+  };
+
   const handleQuickAddField = (companyId: string, label: string) => {
     onAddCustomField(companyId, label);
     setNewFieldLabel('');
@@ -138,7 +286,7 @@ export function CompanyPrepStep({
               応募する企業と面接準備
             </h2>
             <p className="mt-2 text-sm leading-relaxed text-slate-600">
-              応募候補の企業ごとに、URL・希望職種・求人条件・アピールポイント・逆質問などを整理します。「＋」ボタンで新しい企業や自由な準備項目を追加できます。
+              応募候補の企業ごとに、URL・希望職種・求人条件・アピールポイント・逆質問などを整理します。「＋」ボタンで新しい企業や自由な準備項目を追加でき、ドラッグまたは上下ボタンで順番を自由に並び替えられます。
             </p>
           </div>
 
@@ -254,7 +402,7 @@ export function CompanyPrepStep({
         </div>
       ) : (
         <div className="divide-y divide-[var(--theme-border)]">
-          {filteredCompanies.map((company) => {
+          {filteredCompanies.map((company, visibleIndex) => {
             const companyIndex =
               companies.findIndex((item) => item.id === company.id) + 1;
             const isCollapsed = Boolean(collapsedIds[company.id]);
@@ -266,18 +414,52 @@ export function CompanyPrepStep({
             const availableSuggestions = SUGGESTED_COMPANY_FIELD_LABELS.filter(
               (label) => !existingCustomLabels.has(label)
             );
+            const canReorderCompanies = filteredCompanies.length > 1;
+            const isFirstVisible = visibleIndex === 0;
+            const isLastVisible = visibleIndex === filteredCompanies.length - 1;
+            const isDraggingCompany = draggedCompanyId === company.id;
+            const isDragOverCompany = dragOverCompanyId === company.id;
+            const companyLabel =
+              company.name.trim() ||
+              `企業 ${String(companyIndex).padStart(2, '0')}`;
 
             return (
               <article
                 key={company.id}
                 id={`company-card-${company.id}`}
+                draggable={armedCompanyDragId === company.id}
+                onDragStart={(e) => handleCompanyDragStart(e, company.id)}
+                onDragOver={(e) => handleCompanyDragOver(e, company.id)}
+                onDrop={(e) => handleCompanyDrop(e, company.id)}
+                onDragEnd={resetCompanyDrag}
                 aria-label={
                   company.name.trim() ||
                   `応募企業 ${String(companyIndex).padStart(2, '0')}`
                 }
+                className={`transition-all ${
+                  isDraggingCompany ? 'opacity-60' : ''
+                } ${
+                  isDragOverCompany
+                    ? 'ring-2 ring-inset ring-[var(--theme-primary)]'
+                    : ''
+                }`}
               >
                 <div className="flex flex-wrap items-center justify-between gap-3 bg-[var(--theme-surface-sub)] px-6 py-3 sm:px-8">
-                  <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                  <div className="flex min-w-0 flex-1 items-center gap-2">
+                    {canReorderCompanies && (
+                      <button
+                        type="button"
+                        data-pdf-ignore="true"
+                        onPointerDown={() => setArmedCompanyDragId(company.id)}
+                        onPointerUp={() => setArmedCompanyDragId(null)}
+                        onPointerCancel={() => setArmedCompanyDragId(null)}
+                        title="ドラッグして並び替え"
+                        aria-label={`${companyLabel}をドラッグして並び替え`}
+                        className="inline-flex h-7 w-6 shrink-0 cursor-grab items-center justify-center rounded text-slate-400 transition-colors hover:bg-white hover:text-slate-700 active:cursor-grabbing focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--theme-ring)]"
+                      >
+                        <GripVertical aria-hidden="true" className="h-4 w-4" />
+                      </button>
+                    )}
                     <span className="text-xs font-semibold text-[var(--theme-ink)] tabular-nums shrink-0">
                       企業 {String(companyIndex).padStart(2, '0')}
                     </span>
@@ -291,7 +473,46 @@ export function CompanyPrepStep({
                     )}
                   </div>
 
-                  <div className="flex items-center gap-2 shrink-0">
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {canReorderCompanies && (
+                      <div
+                        data-pdf-ignore="true"
+                        className="inline-flex items-center overflow-hidden rounded-md border border-[var(--theme-border-control)] bg-white"
+                      >
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onMoveCompany(company.id, 'up', visibleCompanyIds)
+                          }
+                          disabled={isFirstVisible}
+                          title="1つ上へ移動"
+                          aria-label={`${companyLabel}を1つ上へ移動`}
+                          className="inline-flex h-8 w-7 items-center justify-center text-slate-600 transition-colors hover:bg-[var(--theme-surface-soft)] hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-35 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--theme-ring)]"
+                        >
+                          <ArrowUp aria-hidden="true" className="h-3.5 w-3.5" />
+                        </button>
+                        <span
+                          aria-hidden="true"
+                          className="h-4 w-px bg-[var(--theme-border-subtle)]"
+                        />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onMoveCompany(company.id, 'down', visibleCompanyIds)
+                          }
+                          disabled={isLastVisible}
+                          title="1つ下へ移動"
+                          aria-label={`${companyLabel}を1つ下へ移動`}
+                          className="inline-flex h-8 w-7 items-center justify-center text-slate-600 transition-colors hover:bg-[var(--theme-surface-soft)] hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-35 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--theme-ring)]"
+                        >
+                          <ArrowDown
+                            aria-hidden="true"
+                            className="h-3.5 w-3.5"
+                          />
+                        </button>
+                      </div>
+                    )}
+
                     <label
                       htmlFor={`company-status-${company.id}`}
                       className="sr-only"
@@ -533,42 +754,151 @@ export function CompanyPrepStep({
 
                     {company.customFields.length > 0 && (
                       <div className="space-y-4 border-t border-[var(--theme-border-subtle)] pt-4">
-                        {company.customFields.map((field) => (
-                          <div key={field.id}>
-                            <div className="flex items-center justify-between gap-2">
-                              <label
-                                htmlFor={`company-custom-${company.id}-${field.id}`}
-                                className="block text-xs font-semibold text-slate-700"
-                              >
-                                {field.label}
-                              </label>
-                              <button
-                                type="button"
-                                data-pdf-ignore="true"
-                                onClick={() =>
-                                  onRemoveCustomField(company.id, field.id)
-                                }
-                                aria-label={`項目「${field.label}」を削除`}
-                                className="inline-flex h-6 w-6 items-center justify-center rounded text-slate-400 transition-colors hover:bg-[var(--theme-surface-sub)] hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--theme-ring)]"
-                              >
-                                <X aria-hidden="true" className="h-3.5 w-3.5" />
-                              </button>
-                            </div>
-                            <textarea
-                              id={`company-custom-${company.id}-${field.id}`}
-                              rows={2}
-                              value={field.value}
-                              onChange={(e) =>
-                                onUpdateCustomField(company.id, field.id, {
-                                  value: e.target.value,
-                                })
+                        {company.customFields.map((field, fieldIndex) => {
+                          const canReorderFields =
+                            company.customFields.length > 1;
+                          const fieldDragKey = `${company.id}:${field.id}`;
+                          const isDraggingField =
+                            draggedField?.companyId === company.id &&
+                            draggedField?.fieldId === field.id;
+                          const isDragOverField =
+                            dragOverField?.companyId === company.id &&
+                            dragOverField?.fieldId === field.id;
+
+                          return (
+                            <div
+                              key={field.id}
+                              draggable={armedFieldDragKey === fieldDragKey}
+                              onDragStart={(e) =>
+                                handleFieldDragStart(e, company.id, field.id)
                               }
-                              placeholder={`「${field.label}」についてのメモを記入...`}
-                              maxLength={600}
-                              className="mt-1.5 w-full rounded-lg border border-[var(--theme-border-control)] bg-white px-3 py-2 text-sm leading-relaxed text-slate-900 placeholder:text-slate-400 transition-colors hover:border-[var(--theme-border-hover)] focus:border-[var(--theme-primary)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--theme-ring)]"
-                            />
-                          </div>
-                        ))}
+                              onDragOver={(e) =>
+                                handleFieldDragOver(e, company.id, field.id)
+                              }
+                              onDrop={(e) =>
+                                handleFieldDrop(e, company.id, field.id)
+                              }
+                              onDragEnd={resetFieldDrag}
+                              className={`rounded-lg transition-all ${
+                                isDraggingField ? 'opacity-60' : ''
+                              } ${
+                                isDragOverField
+                                  ? '-mx-2 bg-[var(--theme-surface-soft)] p-2 ring-2 ring-[var(--theme-primary)]'
+                                  : ''
+                              }`}
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <div className="flex min-w-0 items-center gap-1.5">
+                                  {canReorderFields && (
+                                    <button
+                                      type="button"
+                                      data-pdf-ignore="true"
+                                      onPointerDown={() =>
+                                        setArmedFieldDragKey(fieldDragKey)
+                                      }
+                                      onPointerUp={() =>
+                                        setArmedFieldDragKey(null)
+                                      }
+                                      onPointerCancel={() =>
+                                        setArmedFieldDragKey(null)
+                                      }
+                                      title="ドラッグして並び替え"
+                                      aria-label={`項目「${field.label}」をドラッグして並び替え`}
+                                      className="inline-flex h-6 w-5 shrink-0 cursor-grab items-center justify-center rounded text-slate-400 transition-colors hover:bg-[var(--theme-surface-sub)] hover:text-slate-700 active:cursor-grabbing focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--theme-ring)]"
+                                    >
+                                      <GripVertical
+                                        aria-hidden="true"
+                                        className="h-3.5 w-3.5"
+                                      />
+                                    </button>
+                                  )}
+                                  <label
+                                    htmlFor={`company-custom-${company.id}-${field.id}`}
+                                    className="block truncate text-xs font-semibold text-slate-700"
+                                  >
+                                    {field.label}
+                                  </label>
+                                </div>
+                                <div
+                                  data-pdf-ignore="true"
+                                  className="flex items-center gap-1 shrink-0"
+                                >
+                                  {canReorderFields && (
+                                    <>
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          onMoveCustomField(
+                                            company.id,
+                                            field.id,
+                                            'up'
+                                          )
+                                        }
+                                        disabled={fieldIndex === 0}
+                                        title="1つ上へ移動"
+                                        aria-label={`項目「${field.label}」を1つ上へ移動`}
+                                        className="inline-flex h-6 w-6 items-center justify-center rounded text-slate-400 transition-colors hover:bg-[var(--theme-surface-sub)] hover:text-slate-700 disabled:cursor-not-allowed disabled:opacity-30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--theme-ring)]"
+                                      >
+                                        <ArrowUp
+                                          aria-hidden="true"
+                                          className="h-3.5 w-3.5"
+                                        />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          onMoveCustomField(
+                                            company.id,
+                                            field.id,
+                                            'down'
+                                          )
+                                        }
+                                        disabled={
+                                          fieldIndex ===
+                                          company.customFields.length - 1
+                                        }
+                                        title="1つ下へ移動"
+                                        aria-label={`項目「${field.label}」を1つ下へ移動`}
+                                        className="inline-flex h-6 w-6 items-center justify-center rounded text-slate-400 transition-colors hover:bg-[var(--theme-surface-sub)] hover:text-slate-700 disabled:cursor-not-allowed disabled:opacity-30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--theme-ring)]"
+                                      >
+                                        <ArrowDown
+                                          aria-hidden="true"
+                                          className="h-3.5 w-3.5"
+                                        />
+                                      </button>
+                                    </>
+                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      onRemoveCustomField(company.id, field.id)
+                                    }
+                                    aria-label={`項目「${field.label}」を削除`}
+                                    className="inline-flex h-6 w-6 items-center justify-center rounded text-slate-400 transition-colors hover:bg-[var(--theme-surface-sub)] hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--theme-ring)]"
+                                  >
+                                    <X
+                                      aria-hidden="true"
+                                      className="h-3.5 w-3.5"
+                                    />
+                                  </button>
+                                </div>
+                              </div>
+                              <textarea
+                                id={`company-custom-${company.id}-${field.id}`}
+                                rows={2}
+                                value={field.value}
+                                onChange={(e) =>
+                                  onUpdateCustomField(company.id, field.id, {
+                                    value: e.target.value,
+                                  })
+                                }
+                                placeholder={`「${field.label}」についてのメモを記入...`}
+                                maxLength={600}
+                                className="mt-1.5 w-full rounded-lg border border-[var(--theme-border-control)] bg-white px-3 py-2 text-sm leading-relaxed text-slate-900 placeholder:text-slate-400 transition-colors hover:border-[var(--theme-border-hover)] focus:border-[var(--theme-primary)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--theme-ring)]"
+                              />
+                            </div>
+                          );
+                        })}
                       </div>
                     )}
 

@@ -11,6 +11,7 @@ import {
   type TargetCompany,
 } from '../data/companies';
 import { isValidHexColor, normalizeHex } from './themeColor';
+import { sortBySortOrder } from './sortOrder';
 
 export type SettingsScreenId = 'weights' | 'selection' | 'companies';
 
@@ -24,6 +25,7 @@ export interface ExportedCustomCriterion {
   id: string;
   label: string;
   description: string;
+  sortOrder: number;
 }
 
 export interface CareerSettingsPayload {
@@ -80,13 +82,22 @@ export function exportSettingsAsJson(params: {
   companies?: TargetCompany[];
 }): string {
   const screenName = getSettingsScreenName(params.activeScreen);
-  const customCriteria: ExportedCustomCriterion[] = params.criteria
-    .filter((item) => item.isCustom)
-    .map((item) => ({
-      id: item.id,
-      label: item.label,
-      description: item.description,
-    }));
+  const customCriteria: ExportedCustomCriterion[] = sortBySortOrder(
+    params.criteria.filter((item) => item.isCustom)
+  ).map((item, index) => ({
+    id: item.id,
+    label: item.label,
+    description: item.description,
+    sortOrder: index,
+  }));
+
+  const normalizedCompanies = params.companies
+    ? sortBySortOrder(params.companies).map((company, index) => ({
+        ...company,
+        sortOrder: index,
+        customFields: sortBySortOrder(company.customFields),
+      }))
+    : undefined;
 
   const payload: CareerSettingsPayload = {
     app: 'reemployment-career-step',
@@ -103,7 +114,7 @@ export function exportSettingsAsJson(params: {
     requiredCriteriaIds: params.requiredCriteriaIds,
     unneededCriteriaIds: params.unneededCriteriaIds,
     comments: params.comments,
-    companies: params.companies,
+    companies: normalizedCompanies,
   };
 
   const jsonString = JSON.stringify(payload, null, 2);
@@ -212,12 +223,18 @@ export function parseImportedSettingsJson(
   const existingLabels = new Set(criteria.map((item) => item.label));
 
   if (Array.isArray(parsed.customCriteria)) {
-    for (const rawItem of parsed.customCriteria) {
+    const importedCustomCriteria: Array<{
+      criterion: WeightCriterion;
+      sortOrder: number;
+      rawIndex: number;
+    }> = [];
+    for (let i = 0; i < parsed.customCriteria.length; i += 1) {
+      const rawItem = parsed.customCriteria[i];
       if (!isPlainObject(rawItem)) continue;
       const rawId =
         typeof rawItem.id === 'string' && rawItem.id.trim().length > 0
           ? rawItem.id.trim().slice(0, 60)
-          : `custom-${criteria.length}`;
+          : `custom-${criteria.length + importedCustomCriteria.length}`;
       const rawLabel =
         typeof rawItem.label === 'string'
           ? rawItem.label.trim().slice(0, 40)
@@ -229,18 +246,37 @@ export function parseImportedSettingsJson(
         typeof rawItem.description === 'string' && rawItem.description.trim()
           ? rawItem.description.trim().slice(0, 100)
           : '追加した独自条件';
+      const sortOrder =
+        typeof rawItem.sortOrder === 'number' && Number.isFinite(rawItem.sortOrder)
+          ? Math.max(0, Math.round(rawItem.sortOrder))
+          : i;
 
-      criteria.push({
-        id: rawId,
-        categoryId: 'custom',
-        label: rawLabel,
-        description: rawDescription,
-        commentPlaceholder: '例：重視する理由や希望条件を一言で記入',
-        isCustom: true,
+      importedCustomCriteria.push({
+        criterion: {
+          id: rawId,
+          categoryId: 'custom',
+          label: rawLabel,
+          description: rawDescription,
+          commentPlaceholder: '例：重視する理由や希望条件を一言で記入',
+          isCustom: true,
+          sortOrder,
+        },
+        sortOrder,
+        rawIndex: i,
       });
       existingIds.add(rawId);
       existingLabels.add(rawLabel);
     }
+
+    importedCustomCriteria
+      .sort((a, b) =>
+        a.sortOrder !== b.sortOrder
+          ? a.sortOrder - b.sortOrder
+          : a.rawIndex - b.rawIndex
+      )
+      .forEach(({ criterion }, index) => {
+        criteria.push({ ...criterion, sortOrder: index });
+      });
   }
 
   const weights: Record<string, number> = { ...INITIAL_WEIGHTS };
@@ -324,9 +360,17 @@ export function parseImportedSettingsJson(
 
   let companies: TargetCompany[] | undefined;
   if (Array.isArray(parsed.companies)) {
-    companies = [];
+    const rawImportedCompanies: Array<{
+      company: TargetCompany;
+      sortOrder: number;
+      rawIndex: number;
+    }> = [];
     const seenCompanyIds = new Set<string>();
-    for (let i = 0; i < parsed.companies.length && companies.length < 50; i += 1) {
+    for (
+      let i = 0;
+      i < parsed.companies.length && rawImportedCompanies.length < 50;
+      i += 1
+    ) {
       const rawCompany = parsed.companies[i];
       if (!isPlainObject(rawCompany)) continue;
 
@@ -337,12 +381,16 @@ export function parseImportedSettingsJson(
       const id = seenCompanyIds.has(rawId) ? `${rawId}-${i + 1}` : rawId;
       seenCompanyIds.add(id);
 
-      const customFields: CustomCompanyField[] = [];
+      const rawCustomFields: Array<{
+        field: CustomCompanyField;
+        sortOrder: number;
+        rawIndex: number;
+      }> = [];
       if (Array.isArray(rawCompany.customFields)) {
         const seenFieldIds = new Set<string>();
         for (
           let j = 0;
-          j < rawCompany.customFields.length && customFields.length < 25;
+          j < rawCompany.customFields.length && rawCustomFields.length < 25;
           j += 1
         ) {
           const rawField = rawCompany.customFields[j];
@@ -364,42 +412,77 @@ export function parseImportedSettingsJson(
             typeof rawField.value === 'string'
               ? rawField.value.slice(0, 600)
               : '';
-          customFields.push({ id: fieldId, label, value });
+          const fieldSortOrder =
+            typeof rawField.sortOrder === 'number' &&
+            Number.isFinite(rawField.sortOrder)
+              ? Math.max(0, Math.round(rawField.sortOrder))
+              : j;
+          rawCustomFields.push({
+            field: { id: fieldId, label, value, sortOrder: fieldSortOrder },
+            sortOrder: fieldSortOrder,
+            rawIndex: j,
+          });
         }
       }
+      const customFields: CustomCompanyField[] = rawCustomFields
+        .sort((a, b) =>
+          a.sortOrder !== b.sortOrder
+            ? a.sortOrder - b.sortOrder
+            : a.rawIndex - b.rawIndex
+        )
+        .map(({ field }, index) => ({ ...field, sortOrder: index }));
 
-      companies.push({
-        id,
-        name:
-          typeof rawCompany.name === 'string'
-            ? rawCompany.name.slice(0, 100)
-            : '',
-        url:
-          typeof rawCompany.url === 'string'
-            ? rawCompany.url.slice(0, 300)
-            : '',
-        desiredRole:
-          typeof rawCompany.desiredRole === 'string'
-            ? rawCompany.desiredRole.slice(0, 80)
-            : '',
-        status: isValidCompanyStatus(rawCompany.status)
-          ? rawCompany.status
-          : 'researching',
-        conditions:
-          typeof rawCompany.conditions === 'string'
-            ? rawCompany.conditions.slice(0, 600)
-            : '',
-        appealPoints:
-          typeof rawCompany.appealPoints === 'string'
-            ? rawCompany.appealPoints.slice(0, 800)
-            : '',
-        questionsToAsk:
-          typeof rawCompany.questionsToAsk === 'string'
-            ? rawCompany.questionsToAsk.slice(0, 600)
-            : '',
-        customFields,
+      const companySortOrder =
+        typeof rawCompany.sortOrder === 'number' &&
+        Number.isFinite(rawCompany.sortOrder)
+          ? Math.max(0, Math.round(rawCompany.sortOrder))
+          : i;
+
+      rawImportedCompanies.push({
+        company: {
+          id,
+          name:
+            typeof rawCompany.name === 'string'
+              ? rawCompany.name.slice(0, 100)
+              : '',
+          url:
+            typeof rawCompany.url === 'string'
+              ? rawCompany.url.slice(0, 300)
+              : '',
+          desiredRole:
+            typeof rawCompany.desiredRole === 'string'
+              ? rawCompany.desiredRole.slice(0, 80)
+              : '',
+          status: isValidCompanyStatus(rawCompany.status)
+            ? rawCompany.status
+            : 'researching',
+          conditions:
+            typeof rawCompany.conditions === 'string'
+              ? rawCompany.conditions.slice(0, 600)
+              : '',
+          appealPoints:
+            typeof rawCompany.appealPoints === 'string'
+              ? rawCompany.appealPoints.slice(0, 800)
+              : '',
+          questionsToAsk:
+            typeof rawCompany.questionsToAsk === 'string'
+              ? rawCompany.questionsToAsk.slice(0, 600)
+              : '',
+          customFields,
+          sortOrder: companySortOrder,
+        },
+        sortOrder: companySortOrder,
+        rawIndex: i,
       });
     }
+
+    companies = rawImportedCompanies
+      .sort((a, b) =>
+        a.sortOrder !== b.sortOrder
+          ? a.sortOrder - b.sortOrder
+          : a.rawIndex - b.rawIndex
+      )
+      .map(({ company }, index) => ({ ...company, sortOrder: index }));
   }
 
   return {

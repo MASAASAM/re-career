@@ -8,6 +8,7 @@ export interface CustomCompanyField {
   id: string;
   label: string;
   value: string;
+  sortOrder: number;
 }
 
 export interface TargetCompany {
@@ -20,6 +21,7 @@ export interface TargetCompany {
   appealPoints: string;
   questionsToAsk: string;
   customFields: CustomCompanyField[];
+  sortOrder: number;
 }
 
 export interface CompanyStatusOption {
@@ -62,7 +64,8 @@ export function isValidCompanyStatus(value: unknown): value is CompanyStatus {
 
 export function createEmptyCompany(
   defaultRole = '',
-  idSuffix?: string
+  idSuffix?: string,
+  sortOrder = 0
 ): TargetCompany {
   const unique =
     idSuffix ?? `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
@@ -76,6 +79,7 @@ export function createEmptyCompany(
     appealPoints: '',
     questionsToAsk: '',
     customFields: [],
+    sortOrder,
   };
 }
 

@@ -21,6 +21,7 @@ export interface WeightCriterion {
   description: string;
   commentPlaceholder: string;
   isCustom?: boolean;
+  sortOrder?: number;
 }
 
 export interface WeightPreset {

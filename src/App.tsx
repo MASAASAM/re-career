@@ -54,6 +54,13 @@ import {
   saveCareerStateToServer,
   type PersistedCareerStatePayload,
 } from './utils/careerStateApi';
+import {
+  moveItemByDirection,
+  moveStringByDirection,
+  normalizeSortOrders,
+  reorderItemsById,
+  reorderStringList,
+} from './utils/sortOrder';
 
 type ActiveScreen = SettingsScreenId;
 
@@ -194,7 +201,7 @@ export default function App() {
 
   // Step 4 state: target companies & interview preparation
   const [companies, setCompanies] = useState<TargetCompany[]>(() => [
-    createEmptyCompany('', 'initial-1'),
+    createEmptyCompany('', 'initial-1', 0),
   ]);
 
   // Local SQLite persistence refs
@@ -497,6 +504,19 @@ export default function App() {
     setIsSelectionConfirmed(false);
   };
 
+  const handleMoveSelectedRole = (role: string, direction: 'up' | 'down') => {
+    setSelectedRoles((prev) => moveStringByDirection(prev, role, direction));
+  };
+
+  const handleReorderSelectedRole = (
+    sourceRole: string,
+    targetRole: string
+  ) => {
+    setSelectedRoles((prev) =>
+      reorderStringList(prev, sourceRole, targetRole)
+    );
+  };
+
   const handleResetSelection = () => {
     setSelectedIndustryId('');
     setSelectedRoles([]);
@@ -571,22 +591,35 @@ export default function App() {
     if (alreadyExists) return;
 
     const newId = `custom-${Date.now()}`;
-    setCriteria((prev) => [
-      ...prev,
-      {
-        id: newId,
-        categoryId: 'custom',
-        label,
-        description: '追加した独自条件',
-        commentPlaceholder: '例：重視する理由や希望条件を一言で記入',
-        isCustom: true,
-      },
-    ]);
+    setCriteria((prev) => {
+      const defaults = prev.filter((item) => !item.isCustom);
+      const customs = prev.filter((item) => item.isCustom);
+      const nextCustoms = normalizeSortOrders([
+        ...customs,
+        {
+          id: newId,
+          categoryId: 'custom' as const,
+          label,
+          description: '追加した独自条件',
+          commentPlaceholder: '例：重視する理由や希望条件を一言で記入',
+          isCustom: true,
+          sortOrder: customs.length,
+        },
+      ]);
+      return [...defaults, ...nextCustoms];
+    });
     setWeights((prev) => ({ ...prev, [newId]: 5 }));
   };
 
   const handleRemoveCriterion = (criterionId: string) => {
-    setCriteria((prev) => prev.filter((item) => item.id !== criterionId));
+    setCriteria((prev) => {
+      const remaining = prev.filter((item) => item.id !== criterionId);
+      const defaults = remaining.filter((item) => !item.isCustom);
+      const customs = normalizeSortOrders(
+        remaining.filter((item) => item.isCustom)
+      );
+      return [...defaults, ...customs];
+    });
     setWeights((prev) => {
       const next = { ...prev };
       delete next[criterionId];
@@ -598,6 +631,33 @@ export default function App() {
       const next = { ...prev };
       delete next[criterionId];
       return next;
+    });
+  };
+
+  const handleMoveCustomCriterion = (
+    criterionId: string,
+    direction: 'up' | 'down',
+    visibleIds?: string[]
+  ) => {
+    setCriteria((prev) => {
+      const defaults = prev.filter((item) => !item.isCustom);
+      const customs = prev.filter((item) => item.isCustom);
+      const reorderedCustoms = moveItemByDirection(
+        customs,
+        criterionId,
+        direction,
+        visibleIds
+      );
+      return [...defaults, ...reorderedCustoms];
+    });
+  };
+
+  const handleReorderCustomCriterion = (sourceId: string, targetId: string) => {
+    setCriteria((prev) => {
+      const defaults = prev.filter((item) => !item.isCustom);
+      const customs = prev.filter((item) => item.isCustom);
+      const reorderedCustoms = reorderItemsById(customs, sourceId, targetId);
+      return [...defaults, ...reorderedCustoms];
     });
   };
 
@@ -615,7 +675,9 @@ export default function App() {
   const handleAddCompany = () => {
     const defaultRole = selectedRoles[0] ?? '';
     const newCompany = createEmptyCompany(defaultRole);
-    setCompanies((prev) => [...prev, newCompany]);
+    setCompanies((prev) =>
+      normalizeSortOrders([...prev, { ...newCompany, sortOrder: prev.length }])
+    );
     window.setTimeout(() => {
       document
         .getElementById(`company-card-${newCompany.id}`)
@@ -635,7 +697,23 @@ export default function App() {
   };
 
   const handleRemoveCompany = (companyId: string) => {
-    setCompanies((prev) => prev.filter((company) => company.id !== companyId));
+    setCompanies((prev) =>
+      normalizeSortOrders(prev.filter((company) => company.id !== companyId))
+    );
+  };
+
+  const handleMoveCompany = (
+    companyId: string,
+    direction: 'up' | 'down',
+    visibleIds?: string[]
+  ) => {
+    setCompanies((prev) =>
+      moveItemByDirection(prev, companyId, direction, visibleIds)
+    );
+  };
+
+  const handleReorderCompany = (sourceId: string, targetId: string) => {
+    setCompanies((prev) => reorderItemsById(prev, sourceId, targetId));
   };
 
   const handleAddCompanyCustomField = (companyId: string, label: string) => {
@@ -647,10 +725,15 @@ export default function App() {
         company.id === companyId
           ? {
               ...company,
-              customFields: [
+              customFields: normalizeSortOrders([
                 ...company.customFields,
-                { id: fieldId, label: trimmed, value: '' },
-              ],
+                {
+                  id: fieldId,
+                  label: trimmed,
+                  value: '',
+                  sortOrder: company.customFields.length,
+                },
+              ]),
             }
           : company
       )
@@ -685,8 +768,50 @@ export default function App() {
         company.id === companyId
           ? {
               ...company,
-              customFields: company.customFields.filter(
-                (field) => field.id !== fieldId
+              customFields: normalizeSortOrders(
+                company.customFields.filter((field) => field.id !== fieldId)
+              ),
+            }
+          : company
+      )
+    );
+  };
+
+  const handleMoveCompanyCustomField = (
+    companyId: string,
+    fieldId: string,
+    direction: 'up' | 'down'
+  ) => {
+    setCompanies((prev) =>
+      prev.map((company) =>
+        company.id === companyId
+          ? {
+              ...company,
+              customFields: moveItemByDirection(
+                company.customFields,
+                fieldId,
+                direction
+              ),
+            }
+          : company
+      )
+    );
+  };
+
+  const handleReorderCompanyCustomField = (
+    companyId: string,
+    sourceFieldId: string,
+    targetFieldId: string
+  ) => {
+    setCompanies((prev) =>
+      prev.map((company) =>
+        company.id === companyId
+          ? {
+              ...company,
+              customFields: reorderItemsById(
+                company.customFields,
+                sourceFieldId,
+                targetFieldId
               ),
             }
           : company
@@ -1178,6 +1303,8 @@ export default function App() {
                   onApplyPreset={handleApplyPreset}
                   onAddCriterion={handleAddCriterion}
                   onRemoveCriterion={handleRemoveCriterion}
+                  onMoveCustomCriterion={handleMoveCustomCriterion}
+                  onReorderCustomCriterion={handleReorderCustomCriterion}
                 />
               </div>
 
@@ -1242,6 +1369,8 @@ export default function App() {
                   selectedRoles={selectedRoles}
                   isConfirmed={isSelectionConfirmed}
                   onRemoveRole={handleRemoveRole}
+                  onMoveRole={handleMoveSelectedRole}
+                  onReorderRole={handleReorderSelectedRole}
                   onBackToWeights={() => {
                     setActiveScreen('weights');
                     setFeedback(null);
@@ -1280,9 +1409,13 @@ export default function App() {
                   onAddCompany={handleAddCompany}
                   onUpdateCompany={handleUpdateCompany}
                   onRemoveCompany={handleRemoveCompany}
+                  onMoveCompany={handleMoveCompany}
+                  onReorderCompany={handleReorderCompany}
                   onAddCustomField={handleAddCompanyCustomField}
                   onUpdateCustomField={handleUpdateCompanyCustomField}
                   onRemoveCustomField={handleRemoveCompanyCustomField}
+                  onMoveCustomField={handleMoveCompanyCustomField}
+                  onReorderCustomField={handleReorderCompanyCustomField}
                 />
               </div>
 

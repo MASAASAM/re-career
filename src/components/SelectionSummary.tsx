@@ -1,4 +1,14 @@
-import { ArrowLeft, ArrowRight, CheckCircle2, RotateCcw, X } from 'lucide-react';
+import { useState, type DragEvent } from 'react';
+import {
+  ArrowDown,
+  ArrowLeft,
+  ArrowRight,
+  ArrowUp,
+  CheckCircle2,
+  GripVertical,
+  RotateCcw,
+  X,
+} from 'lucide-react';
 import type { IndustryOption } from '../data/industries';
 
 interface SelectionSummaryProps {
@@ -10,6 +20,8 @@ interface SelectionSummaryProps {
   selectedRoles: string[];
   isConfirmed: boolean;
   onRemoveRole: (role: string) => void;
+  onMoveRole: (role: string, direction: 'up' | 'down') => void;
+  onReorderRole: (sourceRole: string, targetRole: string) => void;
   onBackToWeights: () => void;
   onProceedToCompanies: () => void;
   onConfirm: () => void;
@@ -26,14 +38,57 @@ export function SelectionSummary({
   selectedRoles,
   isConfirmed,
   onRemoveRole,
+  onMoveRole,
+  onReorderRole,
   onBackToWeights,
   onProceedToCompanies,
   onConfirm,
   onEditAgain,
   onReset,
 }: SelectionSummaryProps) {
+  const [armedRoleDrag, setArmedRoleDrag] = useState<string | null>(null);
+  const [draggedRole, setDraggedRole] = useState<string | null>(null);
+  const [dragOverRole, setDragOverRole] = useState<string | null>(null);
+
   const canConfirm = Boolean(selectedIndustry) && selectedRoles.length > 0;
   const hasAnySelection = Boolean(selectedIndustry) || selectedRoles.length > 0;
+
+  const resetRoleDrag = () => {
+    setArmedRoleDrag(null);
+    setDraggedRole(null);
+    setDragOverRole(null);
+  };
+
+  const handleRoleDragStart = (e: DragEvent<HTMLLIElement>, role: string) => {
+    if (armedRoleDrag !== role) {
+      e.preventDefault();
+      return;
+    }
+    setDraggedRole(role);
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('text/plain', role);
+  };
+
+  const handleRoleDragOver = (
+    e: DragEvent<HTMLLIElement>,
+    targetRole: string
+  ) => {
+    if (!draggedRole || draggedRole === targetRole) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+    if (dragOverRole !== targetRole) {
+      setDragOverRole(targetRole);
+    }
+  };
+
+  const handleRoleDrop = (e: DragEvent<HTMLLIElement>, targetRole: string) => {
+    if (!draggedRole) return;
+    e.preventDefault();
+    if (draggedRole !== targetRole) {
+      onReorderRole(draggedRole, targetRole);
+    }
+    resetRoleDrag();
+  };
 
   return (
     <aside
@@ -131,23 +186,100 @@ export function SelectionSummary({
                 : '業界を選択すると職種を選べます'}
             </dd>
           ) : (
-            <dd className="mt-2.5 flex flex-wrap gap-2">
-              {selectedRoles.map((role) => (
-                <button
-                  key={role}
-                  type="button"
-                  onClick={() => onRemoveRole(role)}
-                  aria-label={`${role}を選択解除`}
-                  className="inline-flex min-h-[34px] items-center gap-1.5 rounded-md border border-[var(--theme-border)] bg-[var(--theme-surface-soft)] px-2.5 py-1 text-xs font-medium text-[var(--theme-ink)] transition-colors hover:border-[var(--theme-border-hover)] hover:bg-[var(--theme-surface-tray)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--theme-ring)]"
-                >
-                  <span>{role}</span>
-                  <X
-                    aria-hidden="true"
-                    data-pdf-ignore="true"
-                    className="h-3.5 w-3.5 text-slate-400"
-                  />
-                </button>
-              ))}
+            <dd className="mt-2.5">
+              <ul className="space-y-1.5">
+                {selectedRoles.map((role, index) => {
+                  const canReorder = selectedRoles.length > 1;
+                  const isDragging = draggedRole === role;
+                  const isDragOver = dragOverRole === role;
+
+                  return (
+                    <li
+                      key={role}
+                      draggable={canReorder && armedRoleDrag === role}
+                      onDragStart={(e) => handleRoleDragStart(e, role)}
+                      onDragOver={(e) => handleRoleDragOver(e, role)}
+                      onDrop={(e) => handleRoleDrop(e, role)}
+                      onDragEnd={resetRoleDrag}
+                      className={`flex items-center justify-between gap-1.5 rounded-md border border-[var(--theme-border)] bg-[var(--theme-surface-soft)] px-2 py-1.5 text-xs font-medium text-[var(--theme-ink)] transition-all ${
+                        isDragging ? 'opacity-60' : ''
+                      } ${
+                        isDragOver
+                          ? 'ring-2 ring-[var(--theme-primary)]'
+                          : ''
+                      }`}
+                    >
+                      <div className="flex min-w-0 flex-1 items-center gap-1.5">
+                        {canReorder && (
+                          <button
+                            type="button"
+                            data-pdf-ignore="true"
+                            onPointerDown={() => setArmedRoleDrag(role)}
+                            onPointerUp={() => setArmedRoleDrag(null)}
+                            onPointerCancel={() => setArmedRoleDrag(null)}
+                            title="ドラッグして並び替え"
+                            aria-label={`${role}をドラッグして並び替え`}
+                            className="inline-flex h-5 w-4 shrink-0 cursor-grab items-center justify-center rounded text-slate-400 hover:bg-white hover:text-slate-700 active:cursor-grabbing"
+                          >
+                            <GripVertical
+                              aria-hidden="true"
+                              className="h-3.5 w-3.5"
+                            />
+                          </button>
+                        )}
+                        <span className="w-4 shrink-0 text-[11px] font-semibold text-slate-400 tabular-nums">
+                          {index + 1}.
+                        </span>
+                        <span className="truncate">{role}</span>
+                      </div>
+
+                      <div
+                        data-pdf-ignore="true"
+                        className="flex items-center gap-0.5 shrink-0"
+                      >
+                        {canReorder && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => onMoveRole(role, 'up')}
+                              disabled={index === 0}
+                              title="1つ上へ移動"
+                              aria-label={`${role}を1つ上へ移動`}
+                              className="inline-flex h-6 w-6 items-center justify-center rounded text-slate-500 transition-colors hover:bg-white hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-30"
+                            >
+                              <ArrowUp
+                                aria-hidden="true"
+                                className="h-3 w-3"
+                              />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => onMoveRole(role, 'down')}
+                              disabled={index === selectedRoles.length - 1}
+                              title="1つ下へ移動"
+                              aria-label={`${role}を1つ下へ移動`}
+                              className="inline-flex h-6 w-6 items-center justify-center rounded text-slate-500 transition-colors hover:bg-white hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-30"
+                            >
+                              <ArrowDown
+                                aria-hidden="true"
+                                className="h-3 w-3"
+                              />
+                            </button>
+                          </>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => onRemoveRole(role)}
+                          aria-label={`${role}を選択解除`}
+                          className="inline-flex h-6 w-6 items-center justify-center rounded text-slate-400 transition-colors hover:bg-white hover:text-slate-800"
+                        >
+                          <X aria-hidden="true" className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
             </dd>
           )}
         </div>

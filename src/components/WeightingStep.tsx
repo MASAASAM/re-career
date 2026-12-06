@@ -1,5 +1,15 @@
-import { useMemo, useState, type FormEvent } from 'react';
-import { MessageSquare, Minus, Plus, Search, Trash2, X } from 'lucide-react';
+import { useMemo, useState, type DragEvent, type FormEvent } from 'react';
+import {
+  ArrowDown,
+  ArrowUp,
+  GripVertical,
+  MessageSquare,
+  Minus,
+  Plus,
+  Search,
+  Trash2,
+  X,
+} from 'lucide-react';
 import {
   WEIGHT_CATEGORIES,
   WEIGHT_PRESETS,
@@ -22,6 +32,12 @@ interface WeightingStepProps {
   onApplyPreset: (presetWeights: Record<string, number>) => void;
   onAddCriterion: (label: string) => void;
   onRemoveCriterion: (criterionId: string) => void;
+  onMoveCustomCriterion: (
+    criterionId: string,
+    direction: 'up' | 'down',
+    visibleIds?: string[]
+  ) => void;
+  onReorderCustomCriterion: (sourceId: string, targetId: string) => void;
 }
 
 type CategoryFilter = 'all' | 'required' | 'unneeded' | WeightCategoryId;
@@ -40,11 +56,22 @@ export function WeightingStep({
   onApplyPreset,
   onAddCriterion,
   onRemoveCriterion,
+  onMoveCustomCriterion,
+  onReorderCustomCriterion,
 }: WeightingStepProps) {
   const [selectedCategory, setSelectedCategory] =
     useState<CategoryFilter>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [customLabel, setCustomLabel] = useState('');
+  const [armedCriterionDragId, setArmedCriterionDragId] = useState<
+    string | null
+  >(null);
+  const [draggedCriterionId, setDraggedCriterionId] = useState<string | null>(
+    null
+  );
+  const [dragOverCriterionId, setDragOverCriterionId] = useState<string | null>(
+    null
+  );
 
   const requiredSet = useMemo(
     () => new Set(requiredCriteriaIds),
@@ -142,6 +169,49 @@ export function WeightingStep({
     if (!trimmed) return;
     onAddCriterion(trimmed);
     setCustomLabel('');
+  };
+
+  const resetCriterionDrag = () => {
+    setArmedCriterionDragId(null);
+    setDraggedCriterionId(null);
+    setDragOverCriterionId(null);
+  };
+
+  const handleCriterionDragStart = (
+    e: DragEvent<HTMLDivElement>,
+    criterionId: string
+  ) => {
+    if (armedCriterionDragId !== criterionId) {
+      e.preventDefault();
+      return;
+    }
+    setDraggedCriterionId(criterionId);
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('text/plain', criterionId);
+  };
+
+  const handleCriterionDragOver = (
+    e: DragEvent<HTMLDivElement>,
+    targetId: string
+  ) => {
+    if (!draggedCriterionId || draggedCriterionId === targetId) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+    if (dragOverCriterionId !== targetId) {
+      setDragOverCriterionId(targetId);
+    }
+  };
+
+  const handleCriterionDrop = (
+    e: DragEvent<HTMLDivElement>,
+    targetId: string
+  ) => {
+    if (!draggedCriterionId) return;
+    e.preventDefault();
+    if (draggedCriterionId !== targetId) {
+      onReorderCustomCriterion(draggedCriterionId, targetId);
+    }
+    resetCriterionDrag();
   };
 
   return (
@@ -315,7 +385,7 @@ export function WeightingStep({
               </div>
 
               <div className="divide-y divide-[var(--theme-border-subtle)]">
-                {items.map((criterion) => {
+                {items.map((criterion, itemIndex) => {
                   const isRequired = requiredSet.has(criterion.id);
                   const isUnneeded = unneededSet.has(criterion.id);
                   const score = weights[criterion.id] ?? 0;
@@ -330,21 +400,82 @@ export function WeightingStep({
                     : isUnneeded
                       ? '不要'
                       : getWeightLabel(score);
+                  const isCustomGroup = category.id === 'custom';
+                  const canReorderCustom =
+                    Boolean(criterion.isCustom) &&
+                    isCustomGroup &&
+                    items.length > 1;
+                  const visibleCustomIds = isCustomGroup
+                    ? items.map((item) => item.id)
+                    : [];
+                  const isDraggingCriterion =
+                    draggedCriterionId === criterion.id;
+                  const isDragOverCriterion =
+                    dragOverCriterionId === criterion.id;
 
                   return (
                     <div
                       key={criterion.id}
+                      draggable={
+                        canReorderCustom &&
+                        armedCriterionDragId === criterion.id
+                      }
+                      onDragStart={
+                        canReorderCustom
+                          ? (e) => handleCriterionDragStart(e, criterion.id)
+                          : undefined
+                      }
+                      onDragOver={
+                        canReorderCustom
+                          ? (e) => handleCriterionDragOver(e, criterion.id)
+                          : undefined
+                      }
+                      onDrop={
+                        canReorderCustom
+                          ? (e) => handleCriterionDrop(e, criterion.id)
+                          : undefined
+                      }
+                      onDragEnd={
+                        canReorderCustom ? resetCriterionDrag : undefined
+                      }
                       className={`px-6 py-4 transition-colors sm:px-8 ${
                         isRequired
                           ? 'bg-rose-50/40'
                           : isUnneeded
                             ? 'bg-slate-100/70'
                             : ''
+                      } ${isDraggingCriterion ? 'opacity-60' : ''} ${
+                        isDragOverCriterion
+                          ? 'ring-2 ring-inset ring-[var(--theme-primary)]'
+                          : ''
                       }`}
                     >
                       <div className="flex flex-wrap items-start justify-between gap-3">
                         <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-2">
+                          <div className="flex items-center gap-1.5">
+                            {canReorderCustom && (
+                              <button
+                                type="button"
+                                data-pdf-ignore="true"
+                                onPointerDown={() =>
+                                  setArmedCriterionDragId(criterion.id)
+                                }
+                                onPointerUp={() =>
+                                  setArmedCriterionDragId(null)
+                                }
+                                onPointerCancel={() =>
+                                  setArmedCriterionDragId(null)
+                                }
+                                title="ドラッグして並び替え"
+                                aria-label={`${criterion.label}をドラッグして並び替え`}
+                                className="inline-flex h-6 w-5 shrink-0 cursor-grab items-center justify-center rounded text-slate-400 transition-colors hover:bg-[var(--theme-surface-sub)] hover:text-slate-700 active:cursor-grabbing focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--theme-ring)]"
+                              >
+                                <GripVertical
+                                  aria-hidden="true"
+                                  className="h-3.5 w-3.5"
+                                />
+                              </button>
+                            )}
                             <label
                               htmlFor={`weight-slider-${criterion.id}`}
                               className={`text-sm font-semibold ${
@@ -354,15 +485,66 @@ export function WeightingStep({
                               {criterion.label}
                             </label>
                             {criterion.isCustom && (
-                              <button
-                                type="button"
+                              <div
                                 data-pdf-ignore="true"
-                                onClick={() => onRemoveCriterion(criterion.id)}
-                                aria-label={`${criterion.label}を削除`}
-                                className="inline-flex h-6 w-6 items-center justify-center rounded text-slate-400 transition-colors hover:bg-[var(--theme-surface-sub)] hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--theme-ring)]"
+                                className="ml-0.5 inline-flex items-center gap-0.5"
                               >
-                                <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
-                              </button>
+                                {canReorderCustom && (
+                                  <>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        onMoveCustomCriterion(
+                                          criterion.id,
+                                          'up',
+                                          visibleCustomIds
+                                        )
+                                      }
+                                      disabled={itemIndex === 0}
+                                      title="1つ上へ移動"
+                                      aria-label={`${criterion.label}を1つ上へ移動`}
+                                      className="inline-flex h-6 w-6 items-center justify-center rounded text-slate-400 transition-colors hover:bg-[var(--theme-surface-sub)] hover:text-slate-700 disabled:cursor-not-allowed disabled:opacity-30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--theme-ring)]"
+                                    >
+                                      <ArrowUp
+                                        aria-hidden="true"
+                                        className="h-3.5 w-3.5"
+                                      />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        onMoveCustomCriterion(
+                                          criterion.id,
+                                          'down',
+                                          visibleCustomIds
+                                        )
+                                      }
+                                      disabled={itemIndex === items.length - 1}
+                                      title="1つ下へ移動"
+                                      aria-label={`${criterion.label}を1つ下へ移動`}
+                                      className="inline-flex h-6 w-6 items-center justify-center rounded text-slate-400 transition-colors hover:bg-[var(--theme-surface-sub)] hover:text-slate-700 disabled:cursor-not-allowed disabled:opacity-30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--theme-ring)]"
+                                    >
+                                      <ArrowDown
+                                        aria-hidden="true"
+                                        className="h-3.5 w-3.5"
+                                      />
+                                    </button>
+                                  </>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    onRemoveCriterion(criterion.id)
+                                  }
+                                  aria-label={`${criterion.label}を削除`}
+                                  className="inline-flex h-6 w-6 items-center justify-center rounded text-slate-400 transition-colors hover:bg-[var(--theme-surface-sub)] hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--theme-ring)]"
+                                >
+                                  <Trash2
+                                    aria-hidden="true"
+                                    className="h-3.5 w-3.5"
+                                  />
+                                </button>
+                              </div>
                             )}
                           </div>
                           <p className="mt-0.5 text-xs text-slate-500">

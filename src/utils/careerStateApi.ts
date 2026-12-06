@@ -12,10 +12,13 @@ import {
   normalizeHex,
 } from './themeColor';
 
+import { normalizeSortOrders, sortBySortOrder } from './sortOrder';
+
 export interface PersistedCustomCriterion {
   id: string;
   label: string;
   description: string;
+  sortOrder: number;
 }
 
 export interface PersistedCareerStatePayload {
@@ -67,13 +70,22 @@ export interface HydratedCareerState {
 export function buildPersistedCareerState(
   input: BuildPersistedStateInput
 ): PersistedCareerStatePayload {
-  const customCriteria: PersistedCustomCriterion[] = input.criteria
-    .filter((item) => item.isCustom)
-    .map((item) => ({
-      id: item.id,
-      label: item.label,
-      description: item.description,
-    }));
+  const customCriteria: PersistedCustomCriterion[] = sortBySortOrder(
+    input.criteria.filter((item) => item.isCustom)
+  ).map((item, index) => ({
+    id: item.id,
+    label: item.label,
+    description: item.description,
+    sortOrder: index,
+  }));
+
+  const normalizedCompanies: TargetCompany[] = sortBySortOrder(
+    input.companies
+  ).map((company, companyIndex) => ({
+    ...company,
+    sortOrder: companyIndex,
+    customFields: sortBySortOrder(company.customFields),
+  }));
 
   const cleanedComments: Record<string, string> = {};
   for (const [id, text] of Object.entries(input.comments)) {
@@ -96,7 +108,7 @@ export function buildPersistedCareerState(
     requiredCriteriaIds: input.requiredCriteriaIds,
     unneededCriteriaIds: input.unneededCriteriaIds,
     comments: cleanedComments,
-    companies: input.companies,
+    companies: normalizedCompanies,
   };
 }
 
@@ -115,7 +127,8 @@ export function hydrateCareerState(
   const defaultIds = new Set(DEFAULT_WEIGHT_CRITERIA.map((item) => item.id));
   const customCriteria: WeightCriterion[] = [];
   const seenCustomIds = new Set<string>();
-  for (const item of saved.customCriteria ?? []) {
+  const sortedSavedCustomCriteria = sortBySortOrder(saved.customCriteria ?? []);
+  for (const item of sortedSavedCustomCriteria) {
     if (!item || !item.id || !item.label) continue;
     if (defaultIds.has(item.id) || seenCustomIds.has(item.id)) continue;
     seenCustomIds.add(item.id);
@@ -126,6 +139,7 @@ export function hydrateCareerState(
       description: item.description || '追加した独自条件',
       commentPlaceholder: '例：重視する理由や希望条件を一言で記入',
       isCustom: true,
+      sortOrder: customCriteria.length,
     });
   }
 
@@ -218,7 +232,12 @@ export function hydrateCareerState(
   );
 
   const companies: TargetCompany[] = Array.isArray(saved.companies)
-    ? saved.companies
+    ? normalizeSortOrders(sortBySortOrder(saved.companies)).map((company) => ({
+        ...company,
+        customFields: normalizeSortOrders(
+          sortBySortOrder(Array.isArray(company.customFields) ? company.customFields : [])
+        ),
+      }))
     : [];
 
   return {

@@ -17,12 +17,14 @@ export interface StoredCustomCriterion {
   id: string;
   label: string;
   description: string;
+  sortOrder: number;
 }
 
 export interface StoredCompanyCustomField {
   id: string;
   label: string;
   value: string;
+  sortOrder: number;
 }
 
 export interface StoredTargetCompany {
@@ -35,6 +37,7 @@ export interface StoredTargetCompany {
   appealPoints: string;
   questionsToAsk: string;
   customFields: StoredCompanyCustomField[];
+  sortOrder: number;
 }
 
 export interface PersistedCareerState {
@@ -58,6 +61,13 @@ const DEFAULT_DB_RELATIVE_PATH = path.join('data', 'career-step.sqlite');
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function parseSortOrder(value: unknown, fallback: number): number {
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    return Math.max(0, Math.min(100000, Math.round(value)));
+  }
+  return fallback;
 }
 
 function resolveSafeDbPath(): string {
@@ -137,11 +147,18 @@ export function sanitizePersistedState(raw: unknown): PersistedCareerState {
     }
   }
 
-  const customCriteria: StoredCustomCriterion[] = [];
+  const rawCustomCriteria: Array<{
+    item: StoredCustomCriterion;
+    rawIndex: number;
+  }> = [];
   if (Array.isArray(raw.customCriteria)) {
     const seenIds = new Set<string>();
-    for (const item of raw.customCriteria) {
-      if (customCriteria.length >= 100) break;
+    for (
+      let i = 0;
+      i < raw.customCriteria.length && rawCustomCriteria.length < 100;
+      i += 1
+    ) {
+      const item = raw.customCriteria[i];
       if (!isPlainObject(item)) continue;
       const id =
         typeof item.id === 'string' ? item.id.trim().slice(0, 60) : '';
@@ -153,9 +170,20 @@ export function sanitizePersistedState(raw: unknown): PersistedCareerState {
         typeof item.description === 'string' && item.description.trim()
           ? item.description.trim().slice(0, 120)
           : '追加した独自条件';
-      customCriteria.push({ id, label, description });
+      const sortOrder = parseSortOrder(item.sortOrder, i);
+      rawCustomCriteria.push({
+        item: { id, label, description, sortOrder },
+        rawIndex: i,
+      });
     }
   }
+  const customCriteria: StoredCustomCriterion[] = rawCustomCriteria
+    .sort((a, b) =>
+      a.item.sortOrder !== b.item.sortOrder
+        ? a.item.sortOrder - b.item.sortOrder
+        : a.rawIndex - b.rawIndex
+    )
+    .map(({ item }, index) => ({ ...item, sortOrder: index }));
 
   const weights: Record<string, number> = {};
   if (isPlainObject(raw.weights)) {
@@ -220,10 +248,17 @@ export function sanitizePersistedState(raw: unknown): PersistedCareerState {
     }
   }
 
-  const companies: StoredTargetCompany[] = [];
+  const rawCompanies: Array<{
+    company: StoredTargetCompany;
+    rawIndex: number;
+  }> = [];
   if (Array.isArray(raw.companies)) {
     const seenCompanyIds = new Set<string>();
-    for (let i = 0; i < raw.companies.length && companies.length < 80; i += 1) {
+    for (
+      let i = 0;
+      i < raw.companies.length && rawCompanies.length < 80;
+      i += 1
+    ) {
       const item = raw.companies[i];
       if (!isPlainObject(item)) continue;
       const rawId =
@@ -240,12 +275,15 @@ export function sanitizePersistedState(raw: unknown): PersistedCareerState {
           ? item.status
           : 'researching';
 
-      const customFields: StoredCompanyCustomField[] = [];
+      const rawCustomFields: Array<{
+        field: StoredCompanyCustomField;
+        rawIndex: number;
+      }> = [];
       if (Array.isArray(item.customFields)) {
         const seenFieldIds = new Set<string>();
         for (
           let j = 0;
-          j < item.customFields.length && customFields.length < 30;
+          j < item.customFields.length && rawCustomFields.length < 30;
           j += 1
         ) {
           const field = item.customFields[j];
@@ -265,35 +303,58 @@ export function sanitizePersistedState(raw: unknown): PersistedCareerState {
           seenFieldIds.add(fieldId);
           const value =
             typeof field.value === 'string' ? field.value.slice(0, 800) : '';
-          customFields.push({ id: fieldId, label, value });
+          const fieldSortOrder = parseSortOrder(field.sortOrder, j);
+          rawCustomFields.push({
+            field: { id: fieldId, label, value, sortOrder: fieldSortOrder },
+            rawIndex: j,
+          });
         }
       }
+      const customFields: StoredCompanyCustomField[] = rawCustomFields
+        .sort((a, b) =>
+          a.field.sortOrder !== b.field.sortOrder
+            ? a.field.sortOrder - b.field.sortOrder
+            : a.rawIndex - b.rawIndex
+        )
+        .map(({ field }, index) => ({ ...field, sortOrder: index }));
 
-      companies.push({
-        id,
-        name: typeof item.name === 'string' ? item.name.slice(0, 120) : '',
-        url: typeof item.url === 'string' ? item.url.slice(0, 400) : '',
-        desiredRole:
-          typeof item.desiredRole === 'string'
-            ? item.desiredRole.slice(0, 100)
-            : '',
-        status,
-        conditions:
-          typeof item.conditions === 'string'
-            ? item.conditions.slice(0, 800)
-            : '',
-        appealPoints:
-          typeof item.appealPoints === 'string'
-            ? item.appealPoints.slice(0, 1000)
-            : '',
-        questionsToAsk:
-          typeof item.questionsToAsk === 'string'
-            ? item.questionsToAsk.slice(0, 800)
-            : '',
-        customFields,
+      const companySortOrder = parseSortOrder(item.sortOrder, i);
+      rawCompanies.push({
+        company: {
+          id,
+          name: typeof item.name === 'string' ? item.name.slice(0, 120) : '',
+          url: typeof item.url === 'string' ? item.url.slice(0, 400) : '',
+          desiredRole:
+            typeof item.desiredRole === 'string'
+              ? item.desiredRole.slice(0, 100)
+              : '',
+          status,
+          conditions:
+            typeof item.conditions === 'string'
+              ? item.conditions.slice(0, 800)
+              : '',
+          appealPoints:
+            typeof item.appealPoints === 'string'
+              ? item.appealPoints.slice(0, 1000)
+              : '',
+          questionsToAsk:
+            typeof item.questionsToAsk === 'string'
+              ? item.questionsToAsk.slice(0, 800)
+              : '',
+          customFields,
+          sortOrder: companySortOrder,
+        },
+        rawIndex: i,
       });
     }
   }
+  const companies: StoredTargetCompany[] = rawCompanies
+    .sort((a, b) =>
+      a.company.sortOrder !== b.company.sortOrder
+        ? a.company.sortOrder - b.company.sortOrder
+        : a.rawIndex - b.rawIndex
+    )
+    .map(({ company }, index) => ({ ...company, sortOrder: index }));
 
   return {
     activeScreen,
@@ -444,11 +505,28 @@ export function loadCareerState(): PersistedCareerState | null {
 
   const customCriteriaRows = db
     .prepare(
-      `SELECT id, label, description
+      `SELECT id, label, description, sort_order
        FROM custom_criteria
        ORDER BY sort_order ASC`
     )
-    .all() as Array<{ id: string; label: string; description: string }>;
+    .all() as Array<{
+    id: string;
+    label: string;
+    description: string;
+    sort_order: number;
+  }>;
+
+  const customCriteria: StoredCustomCriterion[] = customCriteriaRows.map(
+    (row, index) => ({
+      id: row.id,
+      label: row.label,
+      description: row.description,
+      sortOrder:
+        typeof row.sort_order === 'number' && Number.isFinite(row.sort_order)
+          ? row.sort_order
+          : index,
+    })
+  );
 
   const weightRows = db
     .prepare(
@@ -506,7 +584,7 @@ export function loadCareerState(): PersistedCareerState | null {
 
   const companyRows = db
     .prepare(
-      `SELECT id, name, url, desired_role, status, conditions, appeal_points, questions_to_ask
+      `SELECT id, name, url, desired_role, status, conditions, appeal_points, questions_to_ask, sort_order
        FROM target_companies
        ORDER BY sort_order ASC`
     )
@@ -519,11 +597,12 @@ export function loadCareerState(): PersistedCareerState | null {
     conditions: string;
     appeal_points: string;
     questions_to_ask: string;
+    sort_order: number;
   }>;
 
   const customFieldRows = db
     .prepare(
-      `SELECT id, company_id, label, value
+      `SELECT id, company_id, label, value, sort_order
        FROM company_custom_fields
        ORDER BY sort_order ASC`
     )
@@ -532,16 +611,25 @@ export function loadCareerState(): PersistedCareerState | null {
     company_id: string;
     label: string;
     value: string;
+    sort_order: number;
   }>;
 
   const fieldsByCompany = new Map<string, StoredCompanyCustomField[]>();
   for (const row of customFieldRows) {
     const list = fieldsByCompany.get(row.company_id) ?? [];
-    list.push({ id: row.id, label: row.label, value: row.value });
+    list.push({
+      id: row.id,
+      label: row.label,
+      value: row.value,
+      sortOrder:
+        typeof row.sort_order === 'number' && Number.isFinite(row.sort_order)
+          ? row.sort_order
+          : list.length,
+    });
     fieldsByCompany.set(row.company_id, list);
   }
 
-  const companies: StoredTargetCompany[] = companyRows.map((row) => ({
+  const companies: StoredTargetCompany[] = companyRows.map((row, index) => ({
     id: row.id,
     name: row.name,
     url: row.url,
@@ -556,6 +644,10 @@ export function loadCareerState(): PersistedCareerState | null {
     appealPoints: row.appeal_points,
     questionsToAsk: row.questions_to_ask,
     customFields: fieldsByCompany.get(row.id) ?? [],
+    sortOrder:
+      typeof row.sort_order === 'number' && Number.isFinite(row.sort_order)
+        ? row.sort_order
+        : index,
   }));
 
   const activeScreen: StoredScreenId =
@@ -571,7 +663,7 @@ export function loadCareerState(): PersistedCareerState | null {
     selectedRoles: selectedRoleRows.map((row) => row.role_name),
     customRolesByIndustry,
     isSelectionConfirmed: settingsRow.is_selection_confirmed === 1,
-    customCriteria: customCriteriaRows,
+    customCriteria,
     weights,
     requiredCriteriaIds,
     unneededCriteriaIds,
@@ -649,7 +741,10 @@ export function saveCareerState(state: PersistedCareerState): {
     );
 
     clearCustomCriteria.run();
-    payload.customCriteria.forEach((item, index) => {
+    const sortedCriteria = [...payload.customCriteria].sort(
+      (a, b) => a.sortOrder - b.sortOrder
+    );
+    sortedCriteria.forEach((item, index) => {
       insertCustomCriterion.run(item.id, item.label, item.description, index);
     });
 
@@ -686,7 +781,10 @@ export function saveCareerState(state: PersistedCareerState): {
 
     // Deleting target_companies cascades to company_custom_fields via FK
     clearCompanies.run();
-    payload.companies.forEach((company, companyIndex) => {
+    const sortedCompanies = [...payload.companies].sort(
+      (a, b) => a.sortOrder - b.sortOrder
+    );
+    sortedCompanies.forEach((company, companyIndex) => {
       insertCompany.run(
         company.id,
         company.name,
@@ -698,7 +796,10 @@ export function saveCareerState(state: PersistedCareerState): {
         company.questionsToAsk,
         companyIndex
       );
-      company.customFields.forEach((field, fieldIndex) => {
+      const sortedFields = [...company.customFields].sort(
+        (a, b) => a.sortOrder - b.sortOrder
+      );
+      sortedFields.forEach((field, fieldIndex) => {
         insertCompanyField.run(
           field.id,
           company.id,

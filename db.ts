@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -56,8 +57,20 @@ export interface PersistedCareerState {
   updatedAt?: string;
 }
 
+export interface SqliteBackupEntry {
+  filename: string;
+  relativePath: string;
+  sizeBytes: number;
+  createdAt: string;
+}
+
 const HEX_COLOR_RE = /^#[0-9A-Fa-f]{6}$/;
 const DEFAULT_DB_RELATIVE_PATH = path.join('data', 'career-step.sqlite');
+const BACKUP_FILENAME_RE =
+  /^career-step-backup-\d{8}-\d{6}(?:-\d{3})?\.sqlite$/;
+const MAX_BACKUP_FILES = 30;
+const SQLITE_MAGIC_HEADER = Buffer.from('SQLite format 3\0', 'utf8');
+const MAX_IMPORT_SQLITE_BYTES = 10 * 1024 * 1024;
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -479,9 +492,21 @@ export function getSqliteStatus(): {
   };
 }
 
-export function loadCareerState(): PersistedCareerState | null {
-  const db = getDatabase();
-  if (!db) return null;
+function tableExists(db: Database.Database, tableName: string): boolean {
+  const row = db
+    .prepare(
+      `SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?`
+    )
+    .get(tableName) as { name: string } | undefined;
+  return Boolean(row);
+}
+
+function readCareerStateFromDatabase(
+  db: Database.Database
+): PersistedCareerState | null {
+  if (!tableExists(db, 'app_settings')) {
+    return null;
+  }
 
   const settingsRow = db
     .prepare(
@@ -673,6 +698,12 @@ export function loadCareerState(): PersistedCareerState | null {
   };
 }
 
+export function loadCareerState(): PersistedCareerState | null {
+  const db = getDatabase();
+  if (!db) return null;
+  return readCareerStateFromDatabase(db);
+}
+
 export function saveCareerState(state: PersistedCareerState): {
   saved: boolean;
   updatedAt: string;
@@ -813,4 +844,323 @@ export function saveCareerState(state: PersistedCareerState): {
 
   persistAll(state);
   return { saved: true, updatedAt };
+}
+
+function resolveSafeBackupDir(): string {
+  const baseDir = path.resolve(__dirname);
+  const dbPath = resolveSafeDbPath();
+  const backupDir = path.resolve(path.dirname(dbPath), 'backups');
+  if (!backupDir.startsWith(baseDir + path.sep)) {
+    return path.resolve(baseDir, 'data', 'backups');
+  }
+  return backupDir;
+}
+
+function resolveSafeBackupFilePath(filename: string): string | null {
+  if (typeof filename !== 'string' || !BACKUP_FILENAME_RE.test(filename)) {
+    return null;
+  }
+  const backupDir = resolveSafeBackupDir();
+  const resolved = path.resolve(backupDir, filename);
+  if (!resolved.startsWith(backupDir + path.sep)) {
+    return null;
+  }
+  return resolved;
+}
+
+function formatBackupTimestamp(date: Date): string {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const y = date.getFullYear();
+  const m = pad(date.getMonth() + 1);
+  const d = pad(date.getDate());
+  const hh = pad(date.getHours());
+  const mm = pad(date.getMinutes());
+  const ss = pad(date.getSeconds());
+  return `${y}${m}${d}-${hh}${mm}${ss}`;
+}
+
+function pruneExcessBackups(backupDir: string): void {
+  if (!fs.existsSync(backupDir)) return;
+  const entries = fs
+    .readdirSync(backupDir)
+    .filter((name) => BACKUP_FILENAME_RE.test(name))
+    .map((name) => {
+      const fullPath = path.resolve(backupDir, name);
+      if (!fullPath.startsWith(backupDir + path.sep)) return null;
+      try {
+        const stat = fs.lstatSync(fullPath);
+        if (!stat.isFile()) return null;
+        return { fullPath, mtimeMs: stat.mtimeMs };
+      } catch {
+        return null;
+      }
+    })
+    .filter((entry): entry is { fullPath: string; mtimeMs: number } =>
+      Boolean(entry)
+    )
+    .sort((a, b) => b.mtimeMs - a.mtimeMs);
+
+  for (const stale of entries.slice(MAX_BACKUP_FILES)) {
+    try {
+      fs.unlinkSync(stale.fullPath);
+    } catch {
+      // Ignore cleanup failures for stale backup files
+    }
+  }
+}
+
+export function listSqliteBackups(): SqliteBackupEntry[] {
+  const db = getDatabase();
+  if (!db) return [];
+
+  const backupDir = resolveSafeBackupDir();
+  if (!fs.existsSync(backupDir)) {
+    return [];
+  }
+
+  const baseDir = path.resolve(__dirname);
+  const items: Array<SqliteBackupEntry & { mtimeMs: number }> = [];
+
+  for (const name of fs.readdirSync(backupDir)) {
+    if (!BACKUP_FILENAME_RE.test(name)) continue;
+    const fullPath = path.resolve(backupDir, name);
+    if (!fullPath.startsWith(backupDir + path.sep)) continue;
+    try {
+      const stat = fs.lstatSync(fullPath);
+      if (!stat.isFile()) continue;
+      items.push({
+        filename: name,
+        relativePath: path.relative(baseDir, fullPath).replace(/\\/g, '/'),
+        sizeBytes: stat.size,
+        createdAt: stat.mtime.toISOString(),
+        mtimeMs: stat.mtimeMs,
+      });
+    } catch {
+      // Skip unreadable entries
+    }
+  }
+
+  return items
+    .sort((a, b) => b.mtimeMs - a.mtimeMs)
+    .map(({ mtimeMs: _mtimeMs, ...entry }) => entry);
+}
+
+export async function createSqliteBackup(): Promise<SqliteBackupEntry> {
+  const db = getDatabase();
+  if (!db) {
+    throw new Error('ローカルSQLiteデータベースが利用できない環境です。');
+  }
+
+  const backupDir = resolveSafeBackupDir();
+  if (!fs.existsSync(backupDir)) {
+    fs.mkdirSync(backupDir, { recursive: true });
+  }
+
+  const baseStamp = formatBackupTimestamp(new Date());
+  let filename = `career-step-backup-${baseStamp}.sqlite`;
+  let targetPath = path.resolve(backupDir, filename);
+
+  let suffix = 1;
+  while (fs.existsSync(targetPath) && suffix < 1000) {
+    filename = `career-step-backup-${baseStamp}-${String(suffix).padStart(
+      3,
+      '0'
+    )}.sqlite`;
+    targetPath = path.resolve(backupDir, filename);
+    suffix += 1;
+  }
+
+  if (!targetPath.startsWith(backupDir + path.sep)) {
+    throw new Error('バックアップ保存先の解決に失敗しました。');
+  }
+
+  // Use SQLite Online Backup API for a consistent, WAL-safe snapshot
+  await db.backup(targetPath);
+  pruneExcessBackups(backupDir);
+
+  const stat = fs.lstatSync(targetPath);
+  const baseDir = path.resolve(__dirname);
+  return {
+    filename,
+    relativePath: path.relative(baseDir, targetPath).replace(/\\/g, '/'),
+    sizeBytes: stat.size,
+    createdAt: stat.mtime.toISOString(),
+  };
+}
+
+export function getSqliteBackupFileForDownload(filename: string): {
+  filePath: string;
+  filename: string;
+  sizeBytes: number;
+} | null {
+  const filePath = resolveSafeBackupFilePath(filename);
+  if (!filePath || !fs.existsSync(filePath)) {
+    return null;
+  }
+  try {
+    const stat = fs.lstatSync(filePath);
+    if (!stat.isFile()) {
+      return null;
+    }
+    return {
+      filePath,
+      filename,
+      sizeBytes: stat.size,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function deleteSqliteBackup(filename: string): boolean {
+  const filePath = resolveSafeBackupFilePath(filename);
+  if (!filePath || !fs.existsSync(filePath)) {
+    return false;
+  }
+  try {
+    const stat = fs.lstatSync(filePath);
+    if (!stat.isFile()) {
+      return false;
+    }
+    fs.unlinkSync(filePath);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function readValidatedStateFromSqliteFile(
+  filePath: string
+): PersistedCareerState {
+  let sourceDb: Database.Database | null = null;
+  try {
+    sourceDb = new Database(filePath, {
+      readonly: true,
+      fileMustExist: true,
+    });
+    const extracted = readCareerStateFromDatabase(sourceDb);
+    if (!extracted) {
+      throw new Error(
+        'このアプリのSQLiteバックアップファイルではないか、保存データが含まれていません。'
+      );
+    }
+    return sanitizePersistedState(extracted);
+  } catch (error) {
+    if (
+      error instanceof Error &&
+      (error.message.includes('このアプリのSQLiteバックアップファイル') ||
+        error.message.includes('保存データの形式'))
+    ) {
+      throw error;
+    }
+    throw new Error(
+      'SQLiteファイルの読み込みに失敗しました。破損していないバックアップファイル（.sqlite / .db）を選択してください。'
+    );
+  } finally {
+    if (sourceDb) {
+      try {
+        sourceDb.close();
+      } catch {
+        // Ignore close errors
+      }
+    }
+  }
+}
+
+export async function restoreSqliteBackupByFilename(filename: string): Promise<{
+  state: PersistedCareerState;
+  safetyBackup: SqliteBackupEntry | null;
+  backups: SqliteBackupEntry[];
+}> {
+  const liveDb = getDatabase();
+  if (!liveDb) {
+    throw new Error('ローカルSQLiteデータベースが利用できない環境です。');
+  }
+
+  const file = getSqliteBackupFileForDownload(filename);
+  if (!file) {
+    throw new Error('指定されたバックアップが見つかりません。');
+  }
+
+  const validatedState = readValidatedStateFromSqliteFile(file.filePath);
+
+  let safetyBackup: SqliteBackupEntry | null = null;
+  if (loadCareerState() !== null) {
+    safetyBackup = await createSqliteBackup();
+  }
+
+  saveCareerState(validatedState);
+  const restoredState = loadCareerState() ?? validatedState;
+
+  return {
+    state: restoredState,
+    safetyBackup,
+    backups: listSqliteBackups(),
+  };
+}
+
+export async function importSqliteBackupBuffer(buffer: Buffer): Promise<{
+  state: PersistedCareerState;
+  safetyBackup: SqliteBackupEntry | null;
+  backups: SqliteBackupEntry[];
+}> {
+  const liveDb = getDatabase();
+  if (!liveDb) {
+    throw new Error('ローカルSQLiteデータベースが利用できない環境です。');
+  }
+
+  if (
+    !Buffer.isBuffer(buffer) ||
+    buffer.length < 100 ||
+    buffer.length > MAX_IMPORT_SQLITE_BYTES
+  ) {
+    throw new Error(
+      'SQLiteファイルサイズが不正です（10MB以下の .sqlite / .db ファイルを選択してください）。'
+    );
+  }
+
+  if (!buffer.subarray(0, 16).equals(SQLITE_MAGIC_HEADER)) {
+    throw new Error(
+      '有効なSQLiteデータベースファイルではありません（.sqlite / .db ファイルを選択してください）。'
+    );
+  }
+
+  const backupDir = resolveSafeBackupDir();
+  if (!fs.existsSync(backupDir)) {
+    fs.mkdirSync(backupDir, { recursive: true });
+  }
+
+  const tempFilename = `.import-tmp-${crypto.randomUUID()}.sqlite`;
+  const tempPath = path.resolve(backupDir, tempFilename);
+  if (!tempPath.startsWith(backupDir + path.sep)) {
+    throw new Error('一時ファイルの保存先解決に失敗しました。');
+  }
+
+  let validatedState: PersistedCareerState;
+  try {
+    fs.writeFileSync(tempPath, buffer, { mode: 0o600 });
+    validatedState = readValidatedStateFromSqliteFile(tempPath);
+  } finally {
+    try {
+      if (fs.existsSync(tempPath)) {
+        fs.unlinkSync(tempPath);
+      }
+    } catch {
+      // Ignore temp file cleanup errors
+    }
+  }
+
+  let safetyBackup: SqliteBackupEntry | null = null;
+  if (loadCareerState() !== null) {
+    safetyBackup = await createSqliteBackup();
+  }
+
+  saveCareerState(validatedState);
+  const restoredState = loadCareerState() ?? validatedState;
+
+  return {
+    state: restoredState,
+    safetyBackup,
+    backups: listSqliteBackups(),
+  };
 }

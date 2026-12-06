@@ -306,3 +306,177 @@ export async function saveCareerStateToServer(
     sqliteEnabled: Boolean(data.sqliteEnabled),
   };
 }
+
+export interface SqliteBackupEntry {
+  filename: string;
+  relativePath: string;
+  sizeBytes: number;
+  createdAt: string;
+}
+
+export async function fetchSqliteBackups(): Promise<{
+  sqliteEnabled: boolean;
+  backups: SqliteBackupEntry[];
+}> {
+  const response = await fetch('/api/backups', {
+    method: 'GET',
+    headers: { Accept: 'application/json' },
+  });
+  if (!response.ok) {
+    throw new Error('バックアップ一覧の取得に失敗しました。');
+  }
+  const data = (await response.json()) as {
+    sqliteEnabled?: boolean;
+    backups?: SqliteBackupEntry[];
+  };
+  return {
+    sqliteEnabled: Boolean(data.sqliteEnabled),
+    backups: Array.isArray(data.backups) ? data.backups : [],
+  };
+}
+
+export async function createSqliteBackupOnServer(): Promise<{
+  backup: SqliteBackupEntry;
+  backups: SqliteBackupEntry[];
+}> {
+  const response = await fetch('/api/backups', {
+    method: 'POST',
+    headers: { Accept: 'application/json' },
+  });
+  if (!response.ok) {
+    const errBody = (await response.json().catch(() => null)) as {
+      error?: string;
+    } | null;
+    throw new Error(
+      errBody?.error || 'SQLiteバックアップの作成に失敗しました。'
+    );
+  }
+  const data = (await response.json()) as {
+    backup: SqliteBackupEntry;
+    backups?: SqliteBackupEntry[];
+  };
+  return {
+    backup: data.backup,
+    backups: Array.isArray(data.backups) ? data.backups : [data.backup],
+  };
+}
+
+export async function downloadSqliteBackupFile(
+  filename: string
+): Promise<void> {
+  const response = await fetch(
+    `/api/backups/${encodeURIComponent(filename)}/download`,
+    {
+      method: 'GET',
+    }
+  );
+  if (!response.ok) {
+    const errBody = (await response.json().catch(() => null)) as {
+      error?: string;
+    } | null;
+    throw new Error(
+      errBody?.error || 'バックアップファイルのダウンロードに失敗しました。'
+    );
+  }
+  const blob = await response.blob();
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+}
+
+export async function deleteSqliteBackupOnServer(
+  filename: string
+): Promise<SqliteBackupEntry[]> {
+  const response = await fetch(
+    `/api/backups/${encodeURIComponent(filename)}`,
+    {
+      method: 'DELETE',
+      headers: { Accept: 'application/json' },
+    }
+  );
+  if (!response.ok) {
+    const errBody = (await response.json().catch(() => null)) as {
+      error?: string;
+    } | null;
+    throw new Error(
+      errBody?.error || 'バックアップの削除に失敗しました。'
+    );
+  }
+  const data = (await response.json()) as {
+    backups?: SqliteBackupEntry[];
+  };
+  return Array.isArray(data.backups) ? data.backups : [];
+}
+
+export interface SqliteRestoreResult {
+  state: PersistedCareerStatePayload;
+  safetyBackup: SqliteBackupEntry | null;
+  backups: SqliteBackupEntry[];
+}
+
+export async function restoreSqliteBackupOnServer(
+  filename: string
+): Promise<SqliteRestoreResult> {
+  const response = await fetch(
+    `/api/backups/${encodeURIComponent(filename)}/restore`,
+    {
+      method: 'POST',
+      headers: { Accept: 'application/json' },
+    }
+  );
+  if (!response.ok) {
+    const errBody = (await response.json().catch(() => null)) as {
+      error?: string;
+    } | null;
+    throw new Error(
+      errBody?.error || 'バックアップからの復元に失敗しました。'
+    );
+  }
+  const data = (await response.json()) as {
+    state: PersistedCareerStatePayload;
+    safetyBackup?: SqliteBackupEntry | null;
+    backups?: SqliteBackupEntry[];
+  };
+  return {
+    state: data.state,
+    safetyBackup: data.safetyBackup ?? null,
+    backups: Array.isArray(data.backups) ? data.backups : [],
+  };
+}
+
+export async function importSqliteBackupFile(
+  file: File
+): Promise<SqliteRestoreResult> {
+  const buffer = await file.arrayBuffer();
+  const response = await fetch('/api/backups/import', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/octet-stream',
+      Accept: 'application/json',
+    },
+    body: buffer,
+  });
+  if (!response.ok) {
+    const errBody = (await response.json().catch(() => null)) as {
+      error?: string;
+    } | null;
+    throw new Error(
+      errBody?.error || 'SQLiteファイルのインポートに失敗しました。'
+    );
+  }
+  const data = (await response.json()) as {
+    state: PersistedCareerStatePayload;
+    safetyBackup?: SqliteBackupEntry | null;
+    backups?: SqliteBackupEntry[];
+  };
+  return {
+    state: data.state,
+    safetyBackup: data.safetyBackup ?? null,
+    backups: Array.isArray(data.backups) ? data.backups : [],
+  };
+}

@@ -1,13 +1,20 @@
 import 'dotenv/config';
 import express from 'express';
 import type { NextFunction, Request, Response } from 'express';
+import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI, ThinkingLevel } from '@google/genai';
 import {
+  createSqliteBackup,
+  deleteSqliteBackup,
   getDatabase,
+  getSqliteBackupFileForDownload,
   getSqliteStatus,
+  importSqliteBackupBuffer,
+  listSqliteBackups,
   loadCareerState,
+  restoreSqliteBackupByFilename,
   sanitizePersistedState,
   saveCareerState,
 } from './db.ts';
@@ -537,6 +544,161 @@ async function startServer() {
         .json({ error: 'ローカルデータベースへの保存に失敗しました。' });
     }
   });
+
+  app.get('/api/backups', (_req: Request, res: Response) => {
+    try {
+      const status = getSqliteStatus();
+      const backups = status.enabled ? listSqliteBackups() : [];
+      res.json({
+        sqliteEnabled: status.enabled,
+        backups,
+      });
+    } catch {
+      res
+        .status(500)
+        .json({ error: 'バックアップ一覧の取得に失敗しました。' });
+    }
+  });
+
+  app.post('/api/backups', async (_req: Request, res: Response) => {
+    try {
+      const status = getSqliteStatus();
+      if (!status.enabled) {
+        res.status(503).json({
+          error: 'ローカルSQLiteデータベースが利用できない環境です。',
+        });
+        return;
+      }
+      const backup = await createSqliteBackup();
+      const backups = listSqliteBackups();
+      res.status(201).json({
+        backup,
+        backups,
+      });
+    } catch (error) {
+      res.status(500).json({
+        error:
+          error instanceof Error
+            ? error.message
+            : 'SQLiteバックアップの作成に失敗しました。',
+      });
+    }
+  });
+
+  app.get('/api/backups/:filename/download', (req: Request, res: Response) => {
+    const rawFilename =
+      typeof req.params.filename === 'string' ? req.params.filename : '';
+    const file = getSqliteBackupFileForDownload(rawFilename);
+    if (!file) {
+      res.status(404).json({ error: '指定されたバックアップが見つかりません。' });
+      return;
+    }
+
+    res.setHeader('Content-Type', 'application/x-sqlite3');
+    res.setHeader('Content-Length', String(file.sizeBytes));
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="${file.filename}"`
+    );
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'no-store');
+
+    const stream = fs.createReadStream(file.filePath);
+    stream.on('error', () => {
+      if (!res.headersSent) {
+        res
+          .status(500)
+          .json({ error: 'バックアップファイルの読み込みに失敗しました。' });
+      } else {
+        res.end();
+      }
+    });
+    stream.pipe(res);
+  });
+
+  app.delete('/api/backups/:filename', (req: Request, res: Response) => {
+    const rawFilename =
+      typeof req.params.filename === 'string' ? req.params.filename : '';
+    const deleted = deleteSqliteBackup(rawFilename);
+    if (!deleted) {
+      res.status(404).json({ error: '指定されたバックアップが見つかりません。' });
+      return;
+    }
+    res.json({
+      deleted: true,
+      backups: listSqliteBackups(),
+    });
+  });
+
+  app.post('/api/backups/:filename/restore', async (req: Request, res: Response) => {
+    const rawFilename =
+      typeof req.params.filename === 'string' ? req.params.filename : '';
+    try {
+      const status = getSqliteStatus();
+      if (!status.enabled) {
+        res.status(503).json({
+          error: 'ローカルSQLiteデータベースが利用できない環境です。',
+        });
+        return;
+      }
+      const result = await restoreSqliteBackupByFilename(rawFilename);
+      res.json({
+        restored: true,
+        state: result.state,
+        safetyBackup: result.safetyBackup,
+        backups: result.backups,
+      });
+    } catch (error) {
+      const message =
+        error instanceof Error
+          ? error.message
+          : 'バックアップからの復元に失敗しました。';
+      const statusCode = message.includes('見つかりません') ? 404 : 400;
+      res.status(statusCode).json({ error: message });
+    }
+  });
+
+  app.post(
+    '/api/backups/import',
+    express.raw({
+      type: [
+        'application/octet-stream',
+        'application/x-sqlite3',
+        'application/vnd.sqlite3',
+      ],
+      limit: '10mb',
+    }),
+    async (req: Request, res: Response) => {
+      try {
+        const status = getSqliteStatus();
+        if (!status.enabled) {
+          res.status(503).json({
+            error: 'ローカルSQLiteデータベースが利用できない環境です。',
+          });
+          return;
+        }
+        if (!Buffer.isBuffer(req.body) || req.body.length === 0) {
+          res.status(400).json({
+            error: 'インポートするSQLiteファイルを選択してください。',
+          });
+          return;
+        }
+        const result = await importSqliteBackupBuffer(req.body);
+        res.json({
+          restored: true,
+          state: result.state,
+          safetyBackup: result.safetyBackup,
+          backups: result.backups,
+        });
+      } catch (error) {
+        const message =
+          error instanceof Error
+            ? error.message
+            : 'SQLiteファイルのインポートに失敗しました。';
+        res.status(400).json({ error: message });
+      }
+    }
+  );
 
   app.post('/api/chat', async (req: Request, res: Response) => {
     const messages = sanitizeMessages(req.body?.messages);

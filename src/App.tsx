@@ -28,6 +28,7 @@ import { WeightingSummary } from './components/WeightingSummary';
 import { CompanyPrepStep } from './components/CompanyPrepStep';
 import { CompanyPrepSummary } from './components/CompanyPrepSummary';
 import { ThemeColorPicker } from './components/ThemeColorPicker';
+import { SqliteBackupMenu } from './components/SqliteBackupMenu';
 import {
   GeminiChatWidget,
   type ChatContextSummary,
@@ -825,6 +826,46 @@ export default function App() {
       ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
+  const handleFlushStateBeforeBackup = async () => {
+    if (autoSaveTimerRef.current !== null) {
+      window.clearTimeout(autoSaveTimerRef.current);
+      autoSaveTimerRef.current = null;
+    }
+    if (sqliteEnabledRef.current && latestPayloadRef.current) {
+      await saveCareerStateToServer(latestPayloadRef.current);
+    }
+  };
+
+  const handleApplyRestoredSqliteState = (
+    restoredPayload: PersistedCareerStatePayload
+  ) => {
+    if (autoSaveTimerRef.current !== null) {
+      window.clearTimeout(autoSaveTimerRef.current);
+      autoSaveTimerRef.current = null;
+    }
+    const hydrated = hydrateCareerState(restoredPayload);
+    skipNextAutoSaveRef.current = true;
+    sqliteEnabledRef.current = true;
+    setActiveScreen(hydrated.activeScreen);
+    setThemeColor(hydrated.themeColor);
+    setRecentColors((prev) =>
+      [
+        hydrated.themeColor,
+        ...prev.filter((item) => item !== hydrated.themeColor),
+      ].slice(0, MAX_RECENT_COLORS)
+    );
+    setCriteria(hydrated.criteria);
+    setWeights(hydrated.weights);
+    setRequiredCriteriaIds(hydrated.requiredCriteriaIds);
+    setUnneededCriteriaIds(hydrated.unneededCriteriaIds);
+    setComments(hydrated.comments);
+    setSelectedIndustryId(hydrated.selectedIndustryId);
+    setCustomRolesByIndustry(hydrated.customRolesByIndustry);
+    setSelectedRoles(hydrated.selectedRoles);
+    setIsSelectionConfirmed(hydrated.isSelectionConfirmed);
+    setCompanies(hydrated.companies);
+  };
+
   const handleExportSettings = () => {
     try {
       const filename = exportSettingsAsJson({
@@ -1234,6 +1275,11 @@ export default function App() {
               <Download aria-hidden="true" className="h-3.5 w-3.5 text-[var(--theme-ink)]" />
               <span>設定をエクスポート</span>
             </button>
+            <SqliteBackupMenu
+              onFlushBeforeBackup={handleFlushStateBeforeBackup}
+              onRestoredState={handleApplyRestoredSqliteState}
+              onFeedback={setFeedback}
+            />
           </div>
         </div>
       </div>

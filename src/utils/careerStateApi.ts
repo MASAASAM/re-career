@@ -307,11 +307,17 @@ export async function saveCareerStateToServer(
   };
 }
 
+export type SqliteBackupSource = 'manual' | 'pre-restore';
+
 export interface SqliteBackupEntry {
   filename: string;
   relativePath: string;
   sizeBytes: number;
   createdAt: string;
+  label: string;
+  source: SqliteBackupSource;
+  pinned: boolean;
+  companyCount: number;
 }
 
 export async function fetchSqliteBackups(): Promise<{
@@ -335,13 +341,23 @@ export async function fetchSqliteBackups(): Promise<{
   };
 }
 
-export async function createSqliteBackupOnServer(): Promise<{
+export async function createSqliteBackupOnServer(options?: {
+  label?: string;
+  pinned?: boolean;
+}): Promise<{
   backup: SqliteBackupEntry;
   backups: SqliteBackupEntry[];
 }> {
   const response = await fetch('/api/backups', {
     method: 'POST',
-    headers: { Accept: 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+    },
+    body: JSON.stringify({
+      label: options?.label ?? '',
+      pinned: Boolean(options?.pinned),
+    }),
   });
   if (!response.ok) {
     const errBody = (await response.json().catch(() => null)) as {
@@ -361,9 +377,45 @@ export async function createSqliteBackupOnServer(): Promise<{
   };
 }
 
-export async function downloadSqliteBackupFile(
+export async function updateSqliteBackupMetaOnServer(
+  filename: string,
+  patch: { label?: string; pinned?: boolean }
+): Promise<{
+  backup: SqliteBackupEntry;
+  backups: SqliteBackupEntry[];
+}> {
+  const response = await fetch(
+    `/api/backups/${encodeURIComponent(filename)}`,
+    {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      },
+      body: JSON.stringify(patch),
+    }
+  );
+  if (!response.ok) {
+    const errBody = (await response.json().catch(() => null)) as {
+      error?: string;
+    } | null;
+    throw new Error(
+      errBody?.error || 'バックアップ情報の更新に失敗しました。'
+    );
+  }
+  const data = (await response.json()) as {
+    backup: SqliteBackupEntry;
+    backups?: SqliteBackupEntry[];
+  };
+  return {
+    backup: data.backup,
+    backups: Array.isArray(data.backups) ? data.backups : [],
+  };
+}
+
+export async function fetchSqliteBackupBytes(
   filename: string
-): Promise<void> {
+): Promise<ArrayBuffer> {
   const response = await fetch(
     `/api/backups/${encodeURIComponent(filename)}/download`,
     {
@@ -375,10 +427,13 @@ export async function downloadSqliteBackupFile(
       error?: string;
     } | null;
     throw new Error(
-      errBody?.error || 'バックアップファイルのダウンロードに失敗しました。'
+      errBody?.error || 'バックアップファイルの取得に失敗しました。'
     );
   }
-  const blob = await response.blob();
+  return await response.arrayBuffer();
+}
+
+export function triggerBlobDownload(blob: Blob, filename: string): void {
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
@@ -387,6 +442,16 @@ export async function downloadSqliteBackupFile(
   link.click();
   document.body.removeChild(link);
   URL.revokeObjectURL(url);
+}
+
+export async function downloadSqliteBackupFile(
+  filename: string
+): Promise<void> {
+  const bytes = await fetchSqliteBackupBytes(filename);
+  triggerBlobDownload(
+    new Blob([bytes], { type: 'application/x-sqlite3' }),
+    filename
+  );
 }
 
 export async function deleteSqliteBackupOnServer(

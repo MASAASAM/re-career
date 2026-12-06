@@ -57,17 +57,31 @@ export interface PersistedCareerState {
   updatedAt?: string;
 }
 
+export type SqliteBackupSource = 'manual' | 'pre-restore';
+
 export interface SqliteBackupEntry {
   filename: string;
   relativePath: string;
   sizeBytes: number;
   createdAt: string;
+  label: string;
+  source: SqliteBackupSource;
+  pinned: boolean;
+  companyCount: number;
+}
+
+interface BackupMetaRecord {
+  label: string;
+  source: SqliteBackupSource;
+  pinned: boolean;
+  companyCount: number;
 }
 
 const HEX_COLOR_RE = /^#[0-9A-Fa-f]{6}$/;
 const DEFAULT_DB_RELATIVE_PATH = path.join('data', 'career-step.sqlite');
 const BACKUP_FILENAME_RE =
   /^career-step-backup-\d{8}-\d{6}(?:-\d{3})?\.sqlite$/;
+const BACKUP_MANIFEST_FILENAME = 'backup-history.json';
 const MAX_BACKUP_FILES = 30;
 const SQLITE_MAGIC_HEADER = Buffer.from('SQLite format 3\0', 'utf8');
 const MAX_IMPORT_SQLITE_BYTES = 10 * 1024 * 1024;
@@ -879,7 +893,79 @@ function formatBackupTimestamp(date: Date): string {
   return `${y}${m}${d}-${hh}${mm}${ss}`;
 }
 
-function pruneExcessBackups(backupDir: string): void {
+function sanitizeBackupLabel(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  return raw.replace(/[\u0000-\u001F\u007F]/g, '').trim().slice(0, 60);
+}
+
+function resolveSafeManifestPath(backupDir: string): string | null {
+  const resolved = path.resolve(backupDir, BACKUP_MANIFEST_FILENAME);
+  if (!resolved.startsWith(backupDir + path.sep)) {
+    return null;
+  }
+  return resolved;
+}
+
+function readBackupManifest(backupDir: string): Record<string, BackupMetaRecord> {
+  const manifestPath = resolveSafeManifestPath(backupDir);
+  if (!manifestPath || !fs.existsSync(manifestPath)) {
+    return {};
+  }
+  try {
+    const stat = fs.lstatSync(manifestPath);
+    if (!stat.isFile()) return {};
+    const parsed = JSON.parse(fs.readFileSync(manifestPath, 'utf8')) as unknown;
+    if (!isPlainObject(parsed)) return {};
+    const result: Record<string, BackupMetaRecord> = {};
+    for (const [key, value] of Object.entries(parsed)) {
+      if (!BACKUP_FILENAME_RE.test(key) || !isPlainObject(value)) continue;
+      result[key] = {
+        label: sanitizeBackupLabel(value.label),
+        source: value.source === 'pre-restore' ? 'pre-restore' : 'manual',
+        pinned: Boolean(value.pinned),
+        companyCount:
+          typeof value.companyCount === 'number' &&
+          Number.isFinite(value.companyCount)
+            ? Math.max(0, Math.min(1000, Math.round(value.companyCount)))
+            : 0,
+      };
+    }
+    return result;
+  } catch {
+    return {};
+  }
+}
+
+function writeBackupManifest(
+  backupDir: string,
+  manifest: Record<string, BackupMetaRecord>
+): void {
+  const manifestPath = resolveSafeManifestPath(backupDir);
+  if (!manifestPath) return;
+  if (!fs.existsSync(backupDir)) {
+    fs.mkdirSync(backupDir, { recursive: true });
+  }
+  const cleaned: Record<string, BackupMetaRecord> = {};
+  for (const [key, value] of Object.entries(manifest)) {
+    if (!BACKUP_FILENAME_RE.test(key)) continue;
+    cleaned[key] = {
+      label: sanitizeBackupLabel(value.label),
+      source: value.source === 'pre-restore' ? 'pre-restore' : 'manual',
+      pinned: Boolean(value.pinned),
+      companyCount:
+        typeof value.companyCount === 'number' &&
+        Number.isFinite(value.companyCount)
+          ? Math.max(0, Math.min(1000, Math.round(value.companyCount)))
+          : 0,
+    };
+  }
+  fs.writeFileSync(manifestPath, JSON.stringify(cleaned, null, 2), 'utf8');
+}
+
+function pruneExcessBackups(
+  backupDir: string,
+  manifest: Record<string, BackupMetaRecord>
+): void {
   if (!fs.existsSync(backupDir)) return;
   const entries = fs
     .readdirSync(backupDir)
@@ -890,22 +976,54 @@ function pruneExcessBackups(backupDir: string): void {
       try {
         const stat = fs.lstatSync(fullPath);
         if (!stat.isFile()) return null;
-        return { fullPath, mtimeMs: stat.mtimeMs };
+        return {
+          name,
+          fullPath,
+          mtimeMs: stat.mtimeMs,
+          pinned: Boolean(manifest[name]?.pinned),
+        };
       } catch {
         return null;
       }
     })
-    .filter((entry): entry is { fullPath: string; mtimeMs: number } =>
-      Boolean(entry)
+    .filter(
+      (
+        entry
+      ): entry is {
+        name: string;
+        fullPath: string;
+        mtimeMs: number;
+        pinned: boolean;
+      } => Boolean(entry)
     )
     .sort((a, b) => b.mtimeMs - a.mtimeMs);
 
-  for (const stale of entries.slice(MAX_BACKUP_FILES)) {
+  // Never auto-prune pinned backups; only prune excess unpinned snapshots
+  const unpinnedEntries = entries.filter((entry) => !entry.pinned);
+  let manifestChanged = false;
+
+  for (const stale of unpinnedEntries.slice(MAX_BACKUP_FILES)) {
     try {
       fs.unlinkSync(stale.fullPath);
+      if (stale.name in manifest) {
+        delete manifest[stale.name];
+        manifestChanged = true;
+      }
     } catch {
       // Ignore cleanup failures for stale backup files
     }
+  }
+
+  const existingNames = new Set(entries.map((entry) => entry.name));
+  for (const key of Object.keys(manifest)) {
+    if (!existingNames.has(key)) {
+      delete manifest[key];
+      manifestChanged = true;
+    }
+  }
+
+  if (manifestChanged) {
+    writeBackupManifest(backupDir, manifest);
   }
 }
 
@@ -918,6 +1036,7 @@ export function listSqliteBackups(): SqliteBackupEntry[] {
     return [];
   }
 
+  const manifest = readBackupManifest(backupDir);
   const baseDir = path.resolve(__dirname);
   const items: Array<SqliteBackupEntry & { mtimeMs: number }> = [];
 
@@ -928,11 +1047,16 @@ export function listSqliteBackups(): SqliteBackupEntry[] {
     try {
       const stat = fs.lstatSync(fullPath);
       if (!stat.isFile()) continue;
+      const meta = manifest[name];
       items.push({
         filename: name,
         relativePath: path.relative(baseDir, fullPath).replace(/\\/g, '/'),
         sizeBytes: stat.size,
         createdAt: stat.mtime.toISOString(),
+        label: meta?.label ?? '',
+        source: meta?.source ?? 'manual',
+        pinned: Boolean(meta?.pinned),
+        companyCount: meta?.companyCount ?? 0,
         mtimeMs: stat.mtimeMs,
       });
     } catch {
@@ -941,11 +1065,18 @@ export function listSqliteBackups(): SqliteBackupEntry[] {
   }
 
   return items
-    .sort((a, b) => b.mtimeMs - a.mtimeMs)
+    .sort((a, b) => {
+      if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
+      return b.mtimeMs - a.mtimeMs;
+    })
     .map(({ mtimeMs: _mtimeMs, ...entry }) => entry);
 }
 
-export async function createSqliteBackup(): Promise<SqliteBackupEntry> {
+export async function createSqliteBackup(options?: {
+  label?: string;
+  source?: SqliteBackupSource;
+  pinned?: boolean;
+}): Promise<SqliteBackupEntry> {
   const db = getDatabase();
   if (!db) {
     throw new Error('ローカルSQLiteデータベースが利用できない環境です。');
@@ -974,9 +1105,26 @@ export async function createSqliteBackup(): Promise<SqliteBackupEntry> {
     throw new Error('バックアップ保存先の解決に失敗しました。');
   }
 
+  const currentState = readCareerStateFromDatabase(db);
+  const companyCount = currentState?.companies.length ?? 0;
+
   // Use SQLite Online Backup API for a consistent, WAL-safe snapshot
   await db.backup(targetPath);
-  pruneExcessBackups(backupDir);
+
+  const label = sanitizeBackupLabel(options?.label);
+  const source: SqliteBackupSource =
+    options?.source === 'pre-restore' ? 'pre-restore' : 'manual';
+  const pinned = Boolean(options?.pinned);
+
+  const manifest = readBackupManifest(backupDir);
+  manifest[filename] = {
+    label,
+    source,
+    pinned,
+    companyCount,
+  };
+  writeBackupManifest(backupDir, manifest);
+  pruneExcessBackups(backupDir, manifest);
 
   const stat = fs.lstatSync(targetPath);
   const baseDir = path.resolve(__dirname);
@@ -985,6 +1133,54 @@ export async function createSqliteBackup(): Promise<SqliteBackupEntry> {
     relativePath: path.relative(baseDir, targetPath).replace(/\\/g, '/'),
     sizeBytes: stat.size,
     createdAt: stat.mtime.toISOString(),
+    label,
+    source,
+    pinned,
+    companyCount,
+  };
+}
+
+export function updateSqliteBackupMeta(
+  filename: string,
+  patch: { label?: string; pinned?: boolean }
+): SqliteBackupEntry | null {
+  const filePath = resolveSafeBackupFilePath(filename);
+  if (!filePath || !fs.existsSync(filePath)) {
+    return null;
+  }
+  try {
+    const stat = fs.lstatSync(filePath);
+    if (!stat.isFile()) return null;
+  } catch {
+    return null;
+  }
+
+  const backupDir = resolveSafeBackupDir();
+  const manifest = readBackupManifest(backupDir);
+  const current: BackupMetaRecord = manifest[filename] ?? {
+    label: '',
+    source: 'manual',
+    pinned: false,
+    companyCount: 0,
+  };
+
+  manifest[filename] = {
+    ...current,
+    ...(typeof patch.label === 'string'
+      ? { label: sanitizeBackupLabel(patch.label) }
+      : {}),
+    ...(typeof patch.pinned === 'boolean' ? { pinned: patch.pinned } : {}),
+  };
+  writeBackupManifest(backupDir, manifest);
+
+  const stat = fs.lstatSync(filePath);
+  const baseDir = path.resolve(__dirname);
+  return {
+    filename,
+    relativePath: path.relative(baseDir, filePath).replace(/\\/g, '/'),
+    sizeBytes: stat.size,
+    createdAt: stat.mtime.toISOString(),
+    ...manifest[filename],
   };
 }
 
@@ -1012,20 +1208,32 @@ export function getSqliteBackupFileForDownload(filename: string): {
   }
 }
 
-export function deleteSqliteBackup(filename: string): boolean {
+export function deleteSqliteBackup(filename: string): {
+  deleted: boolean;
+  reason?: 'not-found' | 'pinned';
+} {
   const filePath = resolveSafeBackupFilePath(filename);
   if (!filePath || !fs.existsSync(filePath)) {
-    return false;
+    return { deleted: false, reason: 'not-found' };
+  }
+  const backupDir = resolveSafeBackupDir();
+  const manifest = readBackupManifest(backupDir);
+  if (manifest[filename]?.pinned) {
+    return { deleted: false, reason: 'pinned' };
   }
   try {
     const stat = fs.lstatSync(filePath);
     if (!stat.isFile()) {
-      return false;
+      return { deleted: false, reason: 'not-found' };
     }
     fs.unlinkSync(filePath);
-    return true;
+    if (filename in manifest) {
+      delete manifest[filename];
+      writeBackupManifest(backupDir, manifest);
+    }
+    return { deleted: true };
   } catch {
-    return false;
+    return { deleted: false, reason: 'not-found' };
   }
 }
 
@@ -1086,7 +1294,10 @@ export async function restoreSqliteBackupByFilename(filename: string): Promise<{
 
   let safetyBackup: SqliteBackupEntry | null = null;
   if (loadCareerState() !== null) {
-    safetyBackup = await createSqliteBackup();
+    safetyBackup = await createSqliteBackup({
+      label: '復元前の自動退避',
+      source: 'pre-restore',
+    });
   }
 
   saveCareerState(validatedState);
@@ -1152,7 +1363,10 @@ export async function importSqliteBackupBuffer(buffer: Buffer): Promise<{
 
   let safetyBackup: SqliteBackupEntry | null = null;
   if (loadCareerState() !== null) {
-    safetyBackup = await createSqliteBackup();
+    safetyBackup = await createSqliteBackup({
+      label: '復元前の自動退避',
+      source: 'pre-restore',
+    });
   }
 
   saveCareerState(validatedState);

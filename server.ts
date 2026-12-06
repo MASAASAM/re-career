@@ -17,6 +17,7 @@ import {
   restoreSqliteBackupByFilename,
   sanitizePersistedState,
   saveCareerState,
+  updateSqliteBackupMeta,
 } from './db.ts';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -560,7 +561,7 @@ async function startServer() {
     }
   });
 
-  app.post('/api/backups', async (_req: Request, res: Response) => {
+  app.post('/api/backups', async (req: Request, res: Response) => {
     try {
       const status = getSqliteStatus();
       if (!status.enabled) {
@@ -569,7 +570,15 @@ async function startServer() {
         });
         return;
       }
-      const backup = await createSqliteBackup();
+      const label =
+        typeof req.body?.label === 'string' ? req.body.label : undefined;
+      const pinned =
+        typeof req.body?.pinned === 'boolean' ? req.body.pinned : false;
+      const backup = await createSqliteBackup({
+        label,
+        source: 'manual',
+        pinned,
+      });
       const backups = listSqliteBackups();
       res.status(201).json({
         backup,
@@ -583,6 +592,27 @@ async function startServer() {
             : 'SQLiteバックアップの作成に失敗しました。',
       });
     }
+  });
+
+  app.patch('/api/backups/:filename', (req: Request, res: Response) => {
+    const rawFilename =
+      typeof req.params.filename === 'string' ? req.params.filename : '';
+    const patch: { label?: string; pinned?: boolean } = {};
+    if (typeof req.body?.label === 'string') {
+      patch.label = req.body.label;
+    }
+    if (typeof req.body?.pinned === 'boolean') {
+      patch.pinned = req.body.pinned;
+    }
+    const updated = updateSqliteBackupMeta(rawFilename, patch);
+    if (!updated) {
+      res.status(404).json({ error: '指定されたバックアップが見つかりません。' });
+      return;
+    }
+    res.json({
+      backup: updated,
+      backups: listSqliteBackups(),
+    });
   });
 
   app.get('/api/backups/:filename/download', (req: Request, res: Response) => {
@@ -619,8 +649,15 @@ async function startServer() {
   app.delete('/api/backups/:filename', (req: Request, res: Response) => {
     const rawFilename =
       typeof req.params.filename === 'string' ? req.params.filename : '';
-    const deleted = deleteSqliteBackup(rawFilename);
-    if (!deleted) {
+    const result = deleteSqliteBackup(rawFilename);
+    if (!result.deleted) {
+      if (result.reason === 'pinned') {
+        res.status(409).json({
+          error:
+            '保護されたバックアップは削除できません。先に保護を解除してください。',
+        });
+        return;
+      }
       res.status(404).json({ error: '指定されたバックアップが見つかりません。' });
       return;
     }

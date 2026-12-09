@@ -4,6 +4,8 @@ import {
   ChevronDown,
   Download,
   FileDown,
+  FileSpreadsheet,
+  FileText,
   Loader2,
   Upload,
   X,
@@ -37,6 +39,8 @@ import {
   exportCareerDataToA4Pdf,
   type PdfExportScope,
 } from './utils/exportPdf';
+import { exportCareerDataToWord } from './utils/exportWord';
+import { exportCareerDataToExcel } from './utils/exportExcel';
 import {
   exportSettingsAsJson,
   parseImportedSettingsJson,
@@ -119,24 +123,29 @@ export default function App() {
   );
   const printableAreaRef = useRef<HTMLElement | null>(null);
   const importFileInputRef = useRef<HTMLInputElement | null>(null);
-  const pdfMenuRef = useRef<HTMLDivElement | null>(null);
-  const [isExportingPdf, setIsExportingPdf] = useState<boolean>(false);
-  const [isPdfMenuOpen, setIsPdfMenuOpen] = useState<boolean>(false);
+  const exportMenuRef = useRef<HTMLDivElement | null>(null);
+  const [exportingFormat, setExportingFormat] = useState<
+    'pdf' | 'word' | 'excel' | null
+  >(null);
+  const [isExportMenuOpen, setIsExportMenuOpen] = useState<boolean>(false);
+  const [exportScopeChoice, setExportScopeChoice] = useState<
+    'current' | 'weights-summary' | 'all'
+  >('current');
   const [feedback, setFeedback] = useState<FeedbackBanner | null>(null);
 
   useEffect(() => {
-    if (!isPdfMenuOpen) return;
+    if (!isExportMenuOpen) return;
     const handlePointerDown = (event: MouseEvent) => {
       if (
-        pdfMenuRef.current &&
-        !pdfMenuRef.current.contains(event.target as Node)
+        exportMenuRef.current &&
+        !exportMenuRef.current.contains(event.target as Node)
       ) {
-        setIsPdfMenuOpen(false);
+        setIsExportMenuOpen(false);
       }
     };
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
-        setIsPdfMenuOpen(false);
+        setIsExportMenuOpen(false);
       }
     };
     document.addEventListener('mousedown', handlePointerDown);
@@ -145,7 +154,7 @@ export default function App() {
       document.removeEventListener('mousedown', handlePointerDown);
       document.removeEventListener('keydown', handleKeyDown);
     };
-  }, [isPdfMenuOpen]);
+  }, [isExportMenuOpen]);
 
   useEffect(() => {
     applyThemeTokensToDocument(themeColor);
@@ -1011,38 +1020,66 @@ export default function App() {
     }
   };
 
-  const handleDownloadPdf = async (scope: PdfExportScope = activeScreen) => {
-    if (isExportingPdf) return;
+  const handleExportDocument = async (
+    format: 'pdf' | 'word' | 'excel',
+    scopeChoice: 'current' | 'weights-summary' | 'all' = exportScopeChoice
+  ) => {
+    if (exportingFormat !== null) return;
 
-    setIsPdfMenuOpen(false);
-    setIsExportingPdf(true);
+    const resolvedScope: PdfExportScope =
+      scopeChoice === 'current' ? activeScreen : scopeChoice;
+
+    setIsExportMenuOpen(false);
+    setExportingFormat(format);
     setFeedback(null);
 
+    const exportPayload = {
+      scope: resolvedScope,
+      themeColor,
+      criteria,
+      weights,
+      requiredCriteriaIds,
+      unneededCriteriaIds,
+      comments,
+      selectedIndustry,
+      selectedRoles,
+      isSelectionConfirmed,
+      companies,
+    };
+
     try {
-      const filename = await exportCareerDataToA4Pdf({
-        scope,
-        themeColor,
-        criteria,
-        weights,
-        requiredCriteriaIds,
-        unneededCriteriaIds,
-        comments,
-        selectedIndustry,
-        selectedRoles,
-        isSelectionConfirmed,
-        companies,
-      });
-      setFeedback({
-        type: 'success',
-        message: `A4 PDF（${filename}）を出力しました。`,
-      });
+      if (format === 'pdf') {
+        const filename = await exportCareerDataToA4Pdf(exportPayload);
+        setFeedback({
+          type: 'success',
+          message: `A4 PDF（${filename}）を出力しました。`,
+        });
+      } else if (format === 'word') {
+        const filename = await exportCareerDataToWord(exportPayload);
+        setFeedback({
+          type: 'success',
+          message: `MS Word（${filename}）を出力しました。`,
+        });
+      } else {
+        const filename = exportCareerDataToExcel(exportPayload);
+        setFeedback({
+          type: 'success',
+          message: `MS Excel（${filename}）を出力しました。`,
+        });
+      }
     } catch {
+      const label =
+        format === 'pdf'
+          ? 'PDF'
+          : format === 'word'
+            ? 'MS Word'
+            : 'MS Excel';
       setFeedback({
         type: 'error',
-        message: 'PDFの作成に失敗しました。もう一度お試しください。',
+        message: `${label}の作成に失敗しました。もう一度お試しください。`,
       });
     } finally {
-      setIsExportingPdf(false);
+      setExportingFormat(null);
     }
   };
 
@@ -1105,79 +1142,136 @@ export default function App() {
             </button>
           </nav>
 
-          <div ref={pdfMenuRef} className="relative shrink-0">
-            <div className="inline-flex items-stretch rounded-lg bg-[var(--theme-primary)] text-[var(--theme-on-primary)]">
-              <button
-                type="button"
-                onClick={() => void handleDownloadPdf(activeScreen)}
-                disabled={isExportingPdf}
-                className="inline-flex items-center gap-1.5 rounded-l-lg px-3.5 py-2 text-xs font-semibold transition-colors hover:bg-[var(--theme-primary-hover)] disabled:cursor-wait disabled:opacity-70 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--theme-ring)] focus-visible:ring-offset-1"
-              >
-                {isExportingPdf ? (
-                  <Loader2 aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
-                ) : (
-                  <FileDown aria-hidden="true" className="h-3.5 w-3.5" />
-                )}
-                <span>{isExportingPdf ? 'PDF作成中...' : 'A4 PDF出力'}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setIsPdfMenuOpen((prev) => !prev)}
-                disabled={isExportingPdf}
-                aria-expanded={isPdfMenuOpen}
-                aria-haspopup="menu"
-                aria-label="PDF出力範囲を選択"
-                className="inline-flex items-center justify-center rounded-r-lg border-l border-white/20 px-2 py-2 transition-colors hover:bg-[var(--theme-primary-hover)] disabled:cursor-wait disabled:opacity-70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--theme-ring)] focus-visible:ring-offset-1"
-              >
-                <ChevronDown aria-hidden="true" className="h-3.5 w-3.5" />
-              </button>
-            </div>
+          <div ref={exportMenuRef} className="relative shrink-0">
+            <button
+              type="button"
+              onClick={() => setIsExportMenuOpen((prev) => !prev)}
+              disabled={exportingFormat !== null}
+              aria-expanded={isExportMenuOpen}
+              aria-haspopup="menu"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--theme-primary)] px-3.5 py-2 text-xs font-semibold text-[var(--theme-on-primary)] transition-colors hover:bg-[var(--theme-primary-hover)] disabled:cursor-wait disabled:opacity-70 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--theme-ring)] focus-visible:ring-offset-1"
+            >
+              {exportingFormat !== null ? (
+                <Loader2 aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <FileDown aria-hidden="true" className="h-3.5 w-3.5" />
+              )}
+              <span>
+                {exportingFormat === 'pdf'
+                  ? 'PDF作成中...'
+                  : exportingFormat === 'word'
+                    ? 'Word作成中...'
+                    : exportingFormat === 'excel'
+                      ? 'Excel作成中...'
+                      : 'PDF・Word・Excel'}
+              </span>
+              <ChevronDown aria-hidden="true" className="h-3.5 w-3.5 opacity-90" />
+            </button>
 
-            {isPdfMenuOpen && (
+            {isExportMenuOpen && (
               <div
                 role="menu"
-                aria-label="PDF出力メニュー"
-                className="absolute right-0 z-30 mt-2 w-64 rounded-lg border border-[var(--theme-border)] bg-white p-1.5 shadow-lg"
+                aria-label="ドキュメント出力メニュー"
+                className="absolute right-0 z-30 mt-2 w-80 rounded-lg border border-[var(--theme-border)] bg-white p-2.5 shadow-lg"
               >
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => void handleDownloadPdf(activeScreen)}
-                  className="flex w-full flex-col items-start rounded-md px-3 py-2 text-left transition-colors hover:bg-[var(--theme-surface-soft)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--theme-ring)]"
-                >
-                  <span className="text-xs font-semibold text-slate-900">
-                    表示中の画面をPDF出力
-                  </span>
-                  <span className="mt-0.5 text-[11px] text-slate-500">
-                    サマリーと全項目を見切れずA4整形
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => void handleDownloadPdf('weights-summary')}
-                  className="mt-0.5 flex w-full flex-col items-start rounded-md px-3 py-2 text-left transition-colors hover:bg-[var(--theme-surface-soft)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--theme-ring)]"
-                >
-                  <span className="text-xs font-semibold text-slate-900">
-                    自己分析サマリーのみPDF出力
-                  </span>
-                  <span className="mt-0.5 text-[11px] text-slate-500">
-                    必須／不要・カテゴリ傾向・優先度ランキング
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => void handleDownloadPdf('all')}
-                  className="mt-0.5 flex w-full flex-col items-start rounded-md px-3 py-2 text-left transition-colors hover:bg-[var(--theme-surface-soft)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--theme-ring)]"
-                >
-                  <span className="text-xs font-semibold text-slate-900">
-                    全ステップをまとめてPDF出力
-                  </span>
-                  <span className="mt-0.5 text-[11px] text-slate-500">
-                    01〜04すべてを1つのA4 PDFに統合
-                  </span>
-                </button>
+                <div className="mb-2">
+                  <div className="px-1 text-[11px] font-semibold text-slate-500">
+                    出力範囲を選択
+                  </div>
+                  <div
+                    role="group"
+                    aria-label="出力範囲"
+                    className="mt-1.5 grid grid-cols-3 gap-1 rounded-md bg-[var(--theme-surface-sub)] p-1"
+                  >
+                    {(
+                      [
+                        { id: 'current', label: '表示中の画面' },
+                        { id: 'weights-summary', label: '自己分析のみ' },
+                        { id: 'all', label: '全ステップ' },
+                      ] as const
+                    ).map((option) => {
+                      const active = exportScopeChoice === option.id;
+                      return (
+                        <button
+                          key={option.id}
+                          type="button"
+                          onClick={() => setExportScopeChoice(option.id)}
+                          aria-pressed={active}
+                          className={`rounded px-2 py-1.5 text-[11px] font-semibold transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--theme-ring)] ${
+                            active
+                              ? 'bg-white text-[var(--theme-ink)] shadow-xs'
+                              : 'text-slate-600 hover:text-slate-900'
+                          }`}
+                        >
+                          {option.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="border-t border-[var(--theme-border-subtle)] pt-2">
+                  <div className="px-1 pb-1 text-[11px] font-semibold text-slate-500">
+                    ファイル形式を選んで出力
+                  </div>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => void handleExportDocument('pdf')}
+                    className="flex w-full items-start gap-2.5 rounded-md px-2.5 py-2 text-left transition-colors hover:bg-[var(--theme-surface-soft)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--theme-ring)]"
+                  >
+                    <FileDown
+                      aria-hidden="true"
+                      className="mt-0.5 h-4 w-4 shrink-0 text-[var(--theme-ink)]"
+                    />
+                    <span className="flex flex-col">
+                      <span className="text-xs font-semibold text-slate-900">
+                        A4 PDF で出力（.pdf）
+                      </span>
+                      <span className="mt-0.5 text-[11px] text-slate-500">
+                        印刷・共有向けに項目が見切れないA4整形
+                      </span>
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => void handleExportDocument('word')}
+                    className="mt-0.5 flex w-full items-start gap-2.5 rounded-md px-2.5 py-2 text-left transition-colors hover:bg-[var(--theme-surface-soft)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--theme-ring)]"
+                  >
+                    <FileText
+                      aria-hidden="true"
+                      className="mt-0.5 h-4 w-4 shrink-0 text-sky-700"
+                    />
+                    <span className="flex flex-col">
+                      <span className="text-xs font-semibold text-slate-900">
+                        MS Word で出力（.docx）
+                      </span>
+                      <span className="mt-0.5 text-[11px] text-slate-500">
+                        見出し・表付きで後から編集できるA4文書
+                      </span>
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => void handleExportDocument('excel')}
+                    className="mt-0.5 flex w-full items-start gap-2.5 rounded-md px-2.5 py-2 text-left transition-colors hover:bg-[var(--theme-surface-soft)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--theme-ring)]"
+                  >
+                    <FileSpreadsheet
+                      aria-hidden="true"
+                      className="mt-0.5 h-4 w-4 shrink-0 text-emerald-700"
+                    />
+                    <span className="flex flex-col">
+                      <span className="text-xs font-semibold text-slate-900">
+                        MS Excel で出力（.xlsx）
+                      </span>
+                      <span className="mt-0.5 text-[11px] text-slate-500">
+                        集計・フィルターできる複数シート形式
+                      </span>
+                    </span>
+                  </button>
+                </div>
               </div>
             )}
           </div>

@@ -3,6 +3,7 @@ import { jsPDF } from 'jspdf';
 import type { IndustryOption } from '../data/industries';
 import {
   COMPANY_STATUS_OPTIONS,
+  formatAttachmentBytes,
   getCompanyCompletionCount,
   getCompanyStatusLabel,
   type TargetCompany,
@@ -1635,6 +1636,23 @@ function buildCompaniesBlocks(
       fields.push({
         label: '面接で聞きたいこと（逆質問）',
         value: company.questionsToAsk,
+      });
+    }
+    if (company.submittedFiles.length > 0) {
+      fields.push({
+        label: `提出したファイル・添付資料（${company.submittedFiles.length} 件）`,
+        value: company.submittedFiles
+          .map(
+            (file) =>
+              `・${file.filename}（${formatAttachmentBytes(file.sizeBytes)}）`
+          )
+          .join('\n'),
+      });
+    }
+    if (company.submittedFilesNote.trim()) {
+      fields.push({
+        label: '添付ファイルについての備考',
+        value: company.submittedFilesNote,
       });
     }
     for (const customField of company.customFields) {

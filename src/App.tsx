@@ -12,8 +12,10 @@ import {
 } from 'lucide-react';
 import { INDUSTRIES } from './data/industries';
 import {
+  MAX_SUBMITTED_FILES_PER_COMPANY,
   createEmptyCompany,
   getCompanyStatusLabel,
+  type CompanySubmittedFile,
   type TargetCompany,
 } from './data/companies';
 import {
@@ -54,9 +56,12 @@ import {
 } from './utils/themeColor';
 import {
   buildPersistedCareerState,
+  deleteCompanySubmittedFileOnServer,
+  downloadCompanySubmittedFile,
   fetchCareerStateFromServer,
   hydrateCareerState,
   saveCareerStateToServer,
+  uploadCompanySubmittedFile,
   type PersistedCareerStatePayload,
 } from './utils/careerStateApi';
 import {
@@ -707,8 +712,113 @@ export default function App() {
   };
 
   const handleRemoveCompany = (companyId: string) => {
+    const target = companies.find((company) => company.id === companyId);
+    if (target) {
+      for (const file of target.submittedFiles) {
+        void deleteCompanySubmittedFileOnServer(companyId, file.id);
+      }
+    }
     setCompanies((prev) =>
       normalizeSortOrders(prev.filter((company) => company.id !== companyId))
+    );
+  };
+
+  const handleUploadCompanyFiles = async (
+    companyId: string,
+    selectedFiles: File[]
+  ): Promise<{ uploaded: CompanySubmittedFile[]; errors: string[] }> => {
+    await handleFlushStateBeforeBackup();
+
+    const currentCompany = companies.find((c) => c.id === companyId);
+    const existingCount = currentCompany?.submittedFiles.length ?? 0;
+    const remainingSlots = Math.max(
+      0,
+      MAX_SUBMITTED_FILES_PER_COMPANY - existingCount
+    );
+
+    const uploaded: CompanySubmittedFile[] = [];
+    const errors: string[] = [];
+
+    if (remainingSlots === 0) {
+      errors.push(
+        `1社あたり添付できるファイルは最大 ${MAX_SUBMITTED_FILES_PER_COMPANY} 件までです。`
+      );
+      return { uploaded, errors };
+    }
+
+    const targets = selectedFiles.slice(0, remainingSlots);
+    if (selectedFiles.length > remainingSlots) {
+      errors.push(
+        `上限（${MAX_SUBMITTED_FILES_PER_COMPANY} 件）を超えるため、先頭 ${remainingSlots} 件のみ処理しました。`
+      );
+    }
+
+    for (let i = 0; i < targets.length; i += 1) {
+      try {
+        const savedMeta = await uploadCompanySubmittedFile(
+          companyId,
+          targets[i],
+          existingCount + uploaded.length
+        );
+        uploaded.push(savedMeta);
+      } catch (error) {
+        errors.push(
+          error instanceof Error
+            ? error.message
+            : `「${targets[i].name}」の保存に失敗しました。`
+        );
+      }
+    }
+
+    if (uploaded.length > 0) {
+      setCompanies((prev) =>
+        prev.map((company) =>
+          company.id === companyId
+            ? {
+                ...company,
+                submittedFiles: normalizeSortOrders([
+                  ...company.submittedFiles,
+                  ...uploaded,
+                ]),
+              }
+            : company
+        )
+      );
+    }
+
+    return { uploaded, errors };
+  };
+
+  const handleDownloadCompanyFile = async (
+    companyId: string,
+    file: CompanySubmittedFile
+  ) => {
+    try {
+      await downloadCompanySubmittedFile(companyId, file);
+    } catch (error) {
+      setFeedback({
+        type: 'error',
+        message:
+          error instanceof Error
+            ? error.message
+            : `「${file.filename}」のダウンロードに失敗しました。`,
+      });
+    }
+  };
+
+  const handleRemoveCompanyFile = async (companyId: string, fileId: string) => {
+    await deleteCompanySubmittedFileOnServer(companyId, fileId);
+    setCompanies((prev) =>
+      prev.map((company) =>
+        company.id === companyId
+          ? {
+              ...company,
+              submittedFiles: normalizeSortOrders(
+                company.submittedFiles.filter((file) => file.id !== fileId)
+              ),
+            }
+          : company
+      )
     );
   };
 
@@ -1551,6 +1661,9 @@ export default function App() {
                   onRemoveCompany={handleRemoveCompany}
                   onMoveCompany={handleMoveCompany}
                   onReorderCompany={handleReorderCompany}
+                  onUploadSubmittedFiles={handleUploadCompanyFiles}
+                  onDownloadSubmittedFile={handleDownloadCompanyFile}
+                  onRemoveSubmittedFile={handleRemoveCompanyFile}
                   onAddCustomField={handleAddCompanyCustomField}
                   onUpdateCustomField={handleUpdateCompanyCustomField}
                   onRemoveCustomField={handleRemoveCompanyCustomField}

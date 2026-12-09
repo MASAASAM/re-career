@@ -7,7 +7,9 @@ import { fileURLToPath } from 'url';
 import { GoogleGenAI, ThinkingLevel } from '@google/genai';
 import {
   createSqliteBackup,
+  deleteCompanySubmittedFile,
   deleteSqliteBackup,
+  getCompanySubmittedFile,
   getDatabase,
   getSqliteBackupFileForDownload,
   getSqliteStatus,
@@ -17,6 +19,7 @@ import {
   restoreSqliteBackupByFilename,
   sanitizePersistedState,
   saveCareerState,
+  saveCompanySubmittedFile,
   updateSqliteBackupMeta,
 } from './db.ts';
 
@@ -703,7 +706,7 @@ async function startServer() {
         'application/x-sqlite3',
         'application/vnd.sqlite3',
       ],
-      limit: '10mb',
+      limit: '25mb',
     }),
     async (req: Request, res: Response) => {
       try {
@@ -734,6 +737,113 @@ async function startServer() {
             : 'SQLiteファイルのインポートに失敗しました。';
         res.status(400).json({ error: message });
       }
+    }
+  );
+
+  app.post(
+    '/api/companies/:companyId/files',
+    express.raw({
+      type: '*/*',
+      limit: '11mb',
+    }),
+    (req: Request, res: Response) => {
+      try {
+        const status = getSqliteStatus();
+        if (!status.enabled) {
+          res.status(503).json({
+            error: 'ローカルSQLiteデータベースが利用できない環境です。',
+          });
+          return;
+        }
+
+        const companyId =
+          typeof req.params.companyId === 'string' ? req.params.companyId : '';
+        const rawEncodedName =
+          typeof req.headers['x-file-name'] === 'string'
+            ? req.headers['x-file-name']
+            : '';
+        let decodedName = rawEncodedName;
+        try {
+          decodedName = decodeURIComponent(rawEncodedName);
+        } catch {
+          decodedName = rawEncodedName;
+        }
+
+        const rawMime =
+          typeof req.headers['x-file-type'] === 'string'
+            ? req.headers['x-file-type']
+            : typeof req.headers['content-type'] === 'string'
+              ? req.headers['content-type']
+              : 'application/octet-stream';
+
+        if (!Buffer.isBuffer(req.body) || req.body.length === 0) {
+          res.status(400).json({
+            error: '添付するファイルの内容が空です。',
+          });
+          return;
+        }
+
+        const file = saveCompanySubmittedFile({
+          companyId,
+          filename: decodedName,
+          mimeType: rawMime,
+          buffer: req.body,
+        });
+
+        res.status(201).json({ file });
+      } catch (error) {
+        const message =
+          error instanceof Error
+            ? error.message
+            : '添付ファイルの保存に失敗しました。';
+        res.status(400).json({ error: message });
+      }
+    }
+  );
+
+  app.get(
+    '/api/companies/:companyId/files/:fileId/download',
+    (req: Request, res: Response) => {
+      const companyId =
+        typeof req.params.companyId === 'string' ? req.params.companyId : '';
+      const fileId =
+        typeof req.params.fileId === 'string' ? req.params.fileId : '';
+      const file = getCompanySubmittedFile(companyId, fileId);
+      if (!file) {
+        res.status(404).json({ error: '指定された添付ファイルが見つかりません。' });
+        return;
+      }
+
+      const asciiFallback =
+        file.filename.replace(/[^\x20-\x7E]/g, '_').replace(/["\\;]/g, '_') ||
+        'attachment';
+      const encodedFilename = encodeURIComponent(file.filename);
+
+      res.setHeader(
+        'Content-Type',
+        file.mimeType || 'application/octet-stream'
+      );
+      res.setHeader('Content-Length', String(file.sizeBytes));
+      res.setHeader(
+        'Content-Disposition',
+        `attachment; filename="${asciiFallback}"; filename*=UTF-8''${encodedFilename}`
+      );
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Content-Security-Policy', 'sandbox');
+      res.setHeader('Cache-Control', 'no-store');
+      res.send(file.buffer);
+    }
+  );
+
+  app.delete(
+    '/api/companies/:companyId/files/:fileId',
+    (req: Request, res: Response) => {
+      const companyId =
+        typeof req.params.companyId === 'string' ? req.params.companyId : '';
+      const fileId =
+        typeof req.params.fileId === 'string' ? req.params.fileId : '';
+      const deleted = deleteCompanySubmittedFile(companyId, fileId);
+      res.json({ deleted });
     }
   );
 

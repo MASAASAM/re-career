@@ -28,6 +28,15 @@ export interface StoredCompanyCustomField {
   sortOrder: number;
 }
 
+export interface StoredCompanySubmittedFile {
+  id: string;
+  filename: string;
+  mimeType: string;
+  sizeBytes: number;
+  uploadedAt: string;
+  sortOrder: number;
+}
+
 export interface StoredTargetCompany {
   id: string;
   name: string;
@@ -37,6 +46,8 @@ export interface StoredTargetCompany {
   conditions: string;
   appealPoints: string;
   questionsToAsk: string;
+  submittedFiles: StoredCompanySubmittedFile[];
+  submittedFilesNote: string;
   customFields: StoredCompanyCustomField[];
   sortOrder: number;
 }
@@ -84,7 +95,62 @@ const BACKUP_FILENAME_RE =
 const BACKUP_MANIFEST_FILENAME = 'backup-history.json';
 const MAX_BACKUP_FILES = 30;
 const SQLITE_MAGIC_HEADER = Buffer.from('SQLite format 3\0', 'utf8');
-const MAX_IMPORT_SQLITE_BYTES = 10 * 1024 * 1024;
+const MAX_IMPORT_SQLITE_BYTES = 25 * 1024 * 1024;
+const SAFE_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
+const MAX_SUBMITTED_FILE_BYTES = 10 * 1024 * 1024;
+const MAX_SUBMITTED_FILES_PER_COMPANY = 20;
+const ALLOWED_ATTACHMENT_EXTENSIONS = new Set([
+  '.pdf',
+  '.doc',
+  '.docx',
+  '.xls',
+  '.xlsx',
+  '.ppt',
+  '.pptx',
+  '.txt',
+  '.csv',
+  '.md',
+  '.rtf',
+  '.odt',
+  '.ods',
+  '.odp',
+  '.pages',
+  '.numbers',
+  '.key',
+  '.png',
+  '.jpg',
+  '.jpeg',
+  '.gif',
+  '.webp',
+  '.zip',
+]);
+
+function sanitizeSubmittedFilename(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  const cleaned = raw
+    .replace(/[\u0000-\u001F\u007F]/g, '')
+    .replace(/[\\/]/g, '_')
+    .trim();
+  if (!cleaned || cleaned === '.' || cleaned === '..') return '';
+  if (cleaned.length <= 120) return cleaned;
+  const ext = path.extname(cleaned);
+  const base = path.basename(cleaned, ext).slice(0, Math.max(1, 120 - ext.length));
+  return `${base}${ext}`;
+}
+
+function hasAllowedAttachmentExtension(filename: string): boolean {
+  const ext = path.extname(filename).toLowerCase();
+  return ALLOWED_ATTACHMENT_EXTENSIONS.has(ext);
+}
+
+function sanitizeAttachmentMimeType(raw: unknown): string {
+  if (typeof raw !== 'string') return 'application/octet-stream';
+  const base = raw.split(';')[0]?.trim().toLowerCase() ?? '';
+  if (/^[a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+$/.test(base)) {
+    return base.slice(0, 100);
+  }
+  return 'application/octet-stream';
+}
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -345,6 +411,60 @@ export function sanitizePersistedState(raw: unknown): PersistedCareerState {
         )
         .map(({ field }, index) => ({ ...field, sortOrder: index }));
 
+      const rawSubmittedFiles: Array<{
+        file: StoredCompanySubmittedFile;
+        rawIndex: number;
+      }> = [];
+      if (Array.isArray(item.submittedFiles)) {
+        const seenFileIds = new Set<string>();
+        for (
+          let j = 0;
+          j < item.submittedFiles.length &&
+          rawSubmittedFiles.length < MAX_SUBMITTED_FILES_PER_COMPANY;
+          j += 1
+        ) {
+          const rawFile = item.submittedFiles[j];
+          if (!isPlainObject(rawFile)) continue;
+          const fileId =
+            typeof rawFile.id === 'string' && SAFE_ID_RE.test(rawFile.id.trim())
+              ? rawFile.id.trim()
+              : `file-${i + 1}-${j + 1}`;
+          if (seenFileIds.has(fileId)) continue;
+          const filename = sanitizeSubmittedFilename(rawFile.filename);
+          if (!filename || !hasAllowedAttachmentExtension(filename)) continue;
+          seenFileIds.add(fileId);
+          const sizeBytes =
+            typeof rawFile.sizeBytes === 'number' &&
+            Number.isFinite(rawFile.sizeBytes)
+              ? Math.max(0, Math.min(MAX_SUBMITTED_FILE_BYTES, Math.round(rawFile.sizeBytes)))
+              : 0;
+          const uploadedAt =
+            typeof rawFile.uploadedAt === 'string' &&
+            !Number.isNaN(Date.parse(rawFile.uploadedAt))
+              ? rawFile.uploadedAt
+              : new Date().toISOString();
+          const fileSortOrder = parseSortOrder(rawFile.sortOrder, j);
+          rawSubmittedFiles.push({
+            file: {
+              id: fileId,
+              filename,
+              mimeType: sanitizeAttachmentMimeType(rawFile.mimeType),
+              sizeBytes,
+              uploadedAt,
+              sortOrder: fileSortOrder,
+            },
+            rawIndex: j,
+          });
+        }
+      }
+      const submittedFiles: StoredCompanySubmittedFile[] = rawSubmittedFiles
+        .sort((a, b) =>
+          a.file.sortOrder !== b.file.sortOrder
+            ? a.file.sortOrder - b.file.sortOrder
+            : a.rawIndex - b.rawIndex
+        )
+        .map(({ file }, index) => ({ ...file, sortOrder: index }));
+
       const companySortOrder = parseSortOrder(item.sortOrder, i);
       rawCompanies.push({
         company: {
@@ -367,6 +487,11 @@ export function sanitizePersistedState(raw: unknown): PersistedCareerState {
           questionsToAsk:
             typeof item.questionsToAsk === 'string'
               ? item.questionsToAsk.slice(0, 800)
+              : '',
+          submittedFiles,
+          submittedFilesNote:
+            typeof item.submittedFilesNote === 'string'
+              ? item.submittedFilesNote.slice(0, 1000)
               : '',
           customFields,
           sortOrder: companySortOrder,
@@ -453,6 +578,7 @@ function initSchema(db: Database.Database): void {
       conditions TEXT NOT NULL DEFAULT '',
       appeal_points TEXT NOT NULL DEFAULT '',
       questions_to_ask TEXT NOT NULL DEFAULT '',
+      submitted_files_note TEXT NOT NULL DEFAULT '',
       sort_order INTEGER NOT NULL DEFAULT 0
     );
 
@@ -464,7 +590,31 @@ function initSchema(db: Database.Database): void {
       sort_order INTEGER NOT NULL DEFAULT 0,
       FOREIGN KEY (company_id) REFERENCES target_companies(id) ON DELETE CASCADE
     );
+
+    CREATE TABLE IF NOT EXISTS company_submitted_files (
+      id TEXT PRIMARY KEY,
+      company_id TEXT NOT NULL,
+      filename TEXT NOT NULL,
+      mime_type TEXT NOT NULL DEFAULT 'application/octet-stream',
+      size_bytes INTEGER NOT NULL DEFAULT 0,
+      uploaded_at TEXT NOT NULL,
+      sort_order INTEGER NOT NULL DEFAULT 0,
+      file_data BLOB NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_company_submitted_files_company
+      ON company_submitted_files (company_id, sort_order);
   `);
+
+  // Safe migration for existing target_companies tables lacking submitted_files_note
+  const companyColumns = db
+    .prepare(`PRAGMA table_info(target_companies)`)
+    .all() as Array<{ name: string }>;
+  if (!companyColumns.some((col) => col.name === 'submitted_files_note')) {
+    db.exec(
+      `ALTER TABLE target_companies ADD COLUMN submitted_files_note TEXT NOT NULL DEFAULT ''`
+    );
+  }
 }
 
 export function getDatabase(): Database.Database | null {
@@ -621,11 +771,22 @@ function readCareerStateFromDatabase(
     customRolesByIndustry[row.industry_id].push(row.role_name);
   }
 
+  const companyColumns = db
+    .prepare(`PRAGMA table_info(target_companies)`)
+    .all() as Array<{ name: string }>;
+  const hasSubmittedFilesNoteCol = companyColumns.some(
+    (col) => col.name === 'submitted_files_note'
+  );
+
   const companyRows = db
     .prepare(
-      `SELECT id, name, url, desired_role, status, conditions, appeal_points, questions_to_ask, sort_order
-       FROM target_companies
-       ORDER BY sort_order ASC`
+      hasSubmittedFilesNoteCol
+        ? `SELECT id, name, url, desired_role, status, conditions, appeal_points, questions_to_ask, submitted_files_note, sort_order
+           FROM target_companies
+           ORDER BY sort_order ASC`
+        : `SELECT id, name, url, desired_role, status, conditions, appeal_points, questions_to_ask, '' AS submitted_files_note, sort_order
+           FROM target_companies
+           ORDER BY sort_order ASC`
     )
     .all() as Array<{
     id: string;
@@ -636,6 +797,7 @@ function readCareerStateFromDatabase(
     conditions: string;
     appeal_points: string;
     questions_to_ask: string;
+    submitted_files_note: string;
     sort_order: number;
   }>;
 
@@ -668,6 +830,41 @@ function readCareerStateFromDatabase(
     fieldsByCompany.set(row.company_id, list);
   }
 
+  const filesByCompany = new Map<string, StoredCompanySubmittedFile[]>();
+  if (tableExists(db, 'company_submitted_files')) {
+    const fileRows = db
+      .prepare(
+        `SELECT id, company_id, filename, mime_type, size_bytes, uploaded_at, sort_order
+         FROM company_submitted_files
+         ORDER BY sort_order ASC, uploaded_at ASC`
+      )
+      .all() as Array<{
+      id: string;
+      company_id: string;
+      filename: string;
+      mime_type: string;
+      size_bytes: number;
+      uploaded_at: string;
+      sort_order: number;
+    }>;
+
+    for (const row of fileRows) {
+      const list = filesByCompany.get(row.company_id) ?? [];
+      list.push({
+        id: row.id,
+        filename: row.filename,
+        mimeType: row.mime_type,
+        sizeBytes: row.size_bytes,
+        uploadedAt: row.uploaded_at,
+        sortOrder:
+          typeof row.sort_order === 'number' && Number.isFinite(row.sort_order)
+            ? row.sort_order
+            : list.length,
+      });
+      filesByCompany.set(row.company_id, list);
+    }
+  }
+
   const companies: StoredTargetCompany[] = companyRows.map((row, index) => ({
     id: row.id,
     name: row.name,
@@ -682,6 +879,8 @@ function readCareerStateFromDatabase(
     conditions: row.conditions,
     appealPoints: row.appeal_points,
     questionsToAsk: row.questions_to_ask,
+    submittedFiles: filesByCompany.get(row.id) ?? [],
+    submittedFilesNote: row.submitted_files_note ?? '',
     customFields: fieldsByCompany.get(row.id) ?? [],
     sortOrder:
       typeof row.sort_order === 'number' && Number.isFinite(row.sort_order)
@@ -767,13 +966,19 @@ export function saveCareerState(state: PersistedCareerState): {
   const clearCompanies = db.prepare('DELETE FROM target_companies');
   const insertCompany = db.prepare(`
     INSERT INTO target_companies (
-      id, name, url, desired_role, status, conditions, appeal_points, questions_to_ask, sort_order
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      id, name, url, desired_role, status, conditions, appeal_points, questions_to_ask, submitted_files_note, sort_order
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
 
   const insertCompanyField = db.prepare(`
     INSERT INTO company_custom_fields (id, company_id, label, value, sort_order)
     VALUES (?, ?, ?, ?, ?)
+  `);
+
+  const updateSubmittedFileOrder = db.prepare(`
+    UPDATE company_submitted_files
+    SET sort_order = ?
+    WHERE id = ? AND company_id = ?
   `);
 
   const persistAll = db.transaction((payload: PersistedCareerState) => {
@@ -824,7 +1029,8 @@ export function saveCareerState(state: PersistedCareerState): {
       });
     }
 
-    // Deleting target_companies cascades to company_custom_fields via FK
+    // Deleting target_companies cascades to company_custom_fields via FK.
+    // company_submitted_files stays intact unless a company itself is removed.
     clearCompanies.run();
     const sortedCompanies = [...payload.companies].sort(
       (a, b) => a.sortOrder - b.sortOrder
@@ -839,6 +1045,7 @@ export function saveCareerState(state: PersistedCareerState): {
         company.conditions,
         company.appealPoints,
         company.questionsToAsk,
+        company.submittedFilesNote,
         companyIndex
       );
       const sortedFields = [...company.customFields].sort(
@@ -853,7 +1060,19 @@ export function saveCareerState(state: PersistedCareerState): {
           fieldIndex
         );
       });
+      const sortedFiles = [...company.submittedFiles].sort(
+        (a, b) => a.sortOrder - b.sortOrder
+      );
+      sortedFiles.forEach((file, fileIndex) => {
+        updateSubmittedFileOrder.run(fileIndex, file.id, company.id);
+      });
     });
+
+    // Clean up attachments belonging to companies that no longer exist
+    db.prepare(
+      `DELETE FROM company_submitted_files
+       WHERE company_id NOT IN (SELECT id FROM target_companies)`
+    ).run();
   });
 
   persistAll(state);
@@ -1237,9 +1456,21 @@ export function deleteSqliteBackup(filename: string): {
   }
 }
 
-function readValidatedStateFromSqliteFile(
-  filePath: string
-): PersistedCareerState {
+interface RestorableSubmittedFileRow {
+  id: string;
+  companyId: string;
+  filename: string;
+  mimeType: string;
+  sizeBytes: number;
+  uploadedAt: string;
+  sortOrder: number;
+  fileData: Buffer;
+}
+
+function readValidatedStateFromSqliteFile(filePath: string): {
+  state: PersistedCareerState;
+  fileBlobs: RestorableSubmittedFileRow[];
+} {
   let sourceDb: Database.Database | null = null;
   try {
     sourceDb = new Database(filePath, {
@@ -1252,7 +1483,63 @@ function readValidatedStateFromSqliteFile(
         'このアプリのSQLiteバックアップファイルではないか、保存データが含まれていません。'
       );
     }
-    return sanitizePersistedState(extracted);
+    const state = sanitizePersistedState(extracted);
+
+    const fileBlobs: RestorableSubmittedFileRow[] = [];
+    if (tableExists(sourceDb, 'company_submitted_files')) {
+      const validCompanyIds = new Set(state.companies.map((c) => c.id));
+      const rows = sourceDb
+        .prepare(
+          `SELECT id, company_id, filename, mime_type, size_bytes, uploaded_at, sort_order, file_data
+           FROM company_submitted_files
+           ORDER BY sort_order ASC`
+        )
+        .all() as Array<{
+        id: string;
+        company_id: string;
+        filename: string;
+        mime_type: string;
+        size_bytes: number;
+        uploaded_at: string;
+        sort_order: number;
+        file_data: Buffer;
+      }>;
+
+      const countPerCompany = new Map<string, number>();
+      for (const row of rows) {
+        if (!SAFE_ID_RE.test(row.id) || !validCompanyIds.has(row.company_id)) {
+          continue;
+        }
+        const count = countPerCompany.get(row.company_id) ?? 0;
+        if (count >= MAX_SUBMITTED_FILES_PER_COMPANY) continue;
+        const filename = sanitizeSubmittedFilename(row.filename);
+        if (!filename || !hasAllowedAttachmentExtension(filename)) continue;
+        if (
+          !Buffer.isBuffer(row.file_data) ||
+          row.file_data.length === 0 ||
+          row.file_data.length > MAX_SUBMITTED_FILE_BYTES
+        ) {
+          continue;
+        }
+        countPerCompany.set(row.company_id, count + 1);
+        fileBlobs.push({
+          id: row.id,
+          companyId: row.company_id,
+          filename,
+          mimeType: sanitizeAttachmentMimeType(row.mime_type),
+          sizeBytes: row.file_data.length,
+          uploadedAt:
+            typeof row.uploaded_at === 'string' &&
+            !Number.isNaN(Date.parse(row.uploaded_at))
+              ? row.uploaded_at
+              : new Date().toISOString(),
+          sortOrder: count,
+          fileData: row.file_data,
+        });
+      }
+    }
+
+    return { state, fileBlobs };
   } catch (error) {
     if (
       error instanceof Error &&
@@ -1275,6 +1562,33 @@ function readValidatedStateFromSqliteFile(
   }
 }
 
+function replaceRestoredFileBlobs(
+  db: Database.Database,
+  fileBlobs: RestorableSubmittedFileRow[]
+): void {
+  const clearFiles = db.prepare('DELETE FROM company_submitted_files');
+  const insertFile = db.prepare(`
+    INSERT INTO company_submitted_files (
+      id, company_id, filename, mime_type, size_bytes, uploaded_at, sort_order, file_data
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+  db.transaction((rows: RestorableSubmittedFileRow[]) => {
+    clearFiles.run();
+    for (const row of rows) {
+      insertFile.run(
+        row.id,
+        row.companyId,
+        row.filename,
+        row.mimeType,
+        row.sizeBytes,
+        row.uploadedAt,
+        row.sortOrder,
+        row.fileData
+      );
+    }
+  })(fileBlobs);
+}
+
 export async function restoreSqliteBackupByFilename(filename: string): Promise<{
   state: PersistedCareerState;
   safetyBackup: SqliteBackupEntry | null;
@@ -1290,7 +1604,9 @@ export async function restoreSqliteBackupByFilename(filename: string): Promise<{
     throw new Error('指定されたバックアップが見つかりません。');
   }
 
-  const validatedState = readValidatedStateFromSqliteFile(file.filePath);
+  const { state: validatedState, fileBlobs } = readValidatedStateFromSqliteFile(
+    file.filePath
+  );
 
   let safetyBackup: SqliteBackupEntry | null = null;
   if (loadCareerState() !== null) {
@@ -1300,6 +1616,7 @@ export async function restoreSqliteBackupByFilename(filename: string): Promise<{
     });
   }
 
+  replaceRestoredFileBlobs(liveDb, fileBlobs);
   saveCareerState(validatedState);
   const restoredState = loadCareerState() ?? validatedState;
 
@@ -1326,7 +1643,7 @@ export async function importSqliteBackupBuffer(buffer: Buffer): Promise<{
     buffer.length > MAX_IMPORT_SQLITE_BYTES
   ) {
     throw new Error(
-      'SQLiteファイルサイズが不正です（10MB以下の .sqlite / .db ファイルを選択してください）。'
+      'SQLiteファイルサイズが不正です（25MB以下の .sqlite / .db ファイルを選択してください）。'
     );
   }
 
@@ -1348,9 +1665,12 @@ export async function importSqliteBackupBuffer(buffer: Buffer): Promise<{
   }
 
   let validatedState: PersistedCareerState;
+  let fileBlobs: RestorableSubmittedFileRow[] = [];
   try {
     fs.writeFileSync(tempPath, buffer, { mode: 0o600 });
-    validatedState = readValidatedStateFromSqliteFile(tempPath);
+    const extracted = readValidatedStateFromSqliteFile(tempPath);
+    validatedState = extracted.state;
+    fileBlobs = extracted.fileBlobs;
   } finally {
     try {
       if (fs.existsSync(tempPath)) {
@@ -1369,6 +1689,7 @@ export async function importSqliteBackupBuffer(buffer: Buffer): Promise<{
     });
   }
 
+  replaceRestoredFileBlobs(liveDb, fileBlobs);
   saveCareerState(validatedState);
   const restoredState = loadCareerState() ?? validatedState;
 
@@ -1378,3 +1699,153 @@ export async function importSqliteBackupBuffer(buffer: Buffer): Promise<{
     backups: listSqliteBackups(),
   };
 }
+
+export function saveCompanySubmittedFile(params: {
+  companyId: string;
+  filename: string;
+  mimeType: string;
+  buffer: Buffer;
+}): StoredCompanySubmittedFile {
+  const db = getDatabase();
+  if (!db) {
+    throw new Error('ローカルSQLiteデータベースが利用できない環境です。');
+  }
+
+  const companyId = params.companyId.trim();
+  if (!SAFE_ID_RE.test(companyId)) {
+    throw new Error('応募企業IDが不正です。');
+  }
+
+  const filename = sanitizeSubmittedFilename(params.filename);
+  if (!filename || !hasAllowedAttachmentExtension(filename)) {
+    throw new Error(
+      '対応していないファイル形式です（PDF・Word・Excel・PowerPoint・テキスト・画像・ZIP形式を選択してください）。'
+    );
+  }
+
+  if (
+    !Buffer.isBuffer(params.buffer) ||
+    params.buffer.length === 0 ||
+    params.buffer.length > MAX_SUBMITTED_FILE_BYTES
+  ) {
+    throw new Error(
+      'ファイルサイズは 1B〜10MB の範囲で添付してください。'
+    );
+  }
+
+  const countRow = db
+    .prepare(
+      `SELECT COUNT(*) AS count, COALESCE(MAX(sort_order), -1) AS max_order
+       FROM company_submitted_files
+       WHERE company_id = ?`
+    )
+    .get(companyId) as { count: number; max_order: number };
+
+  if (countRow.count >= MAX_SUBMITTED_FILES_PER_COMPANY) {
+    throw new Error(
+      `1社あたりに添付できるファイルは最大 ${MAX_SUBMITTED_FILES_PER_COMPANY} 件までです。`
+    );
+  }
+
+  const id = `file-${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
+  const mimeType = sanitizeAttachmentMimeType(params.mimeType);
+  const sizeBytes = params.buffer.length;
+  const uploadedAt = new Date().toISOString();
+  const sortOrder = countRow.max_order + 1;
+
+  db.prepare(
+    `INSERT INTO company_submitted_files (
+      id, company_id, filename, mime_type, size_bytes, uploaded_at, sort_order, file_data
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+  ).run(
+    id,
+    companyId,
+    filename,
+    mimeType,
+    sizeBytes,
+    uploadedAt,
+    sortOrder,
+    params.buffer
+  );
+
+  return {
+    id,
+    filename,
+    mimeType,
+    sizeBytes,
+    uploadedAt,
+    sortOrder,
+  };
+}
+
+export function getCompanySubmittedFile(
+  companyId: string,
+  fileId: string
+): (StoredCompanySubmittedFile & { companyId: string; buffer: Buffer }) | null {
+  const db = getDatabase();
+  if (!db) return null;
+
+  const cleanCompanyId = companyId.trim();
+  const cleanFileId = fileId.trim();
+  if (!SAFE_ID_RE.test(cleanCompanyId) || !SAFE_ID_RE.test(cleanFileId)) {
+    return null;
+  }
+
+  const row = db
+    .prepare(
+      `SELECT id, company_id, filename, mime_type, size_bytes, uploaded_at, sort_order, file_data
+       FROM company_submitted_files
+       WHERE id = ? AND company_id = ?`
+    )
+    .get(cleanFileId, cleanCompanyId) as
+    | {
+        id: string;
+        company_id: string;
+        filename: string;
+        mime_type: string;
+        size_bytes: number;
+        uploaded_at: string;
+        sort_order: number;
+        file_data: Buffer;
+      }
+    | undefined;
+
+  if (!row || !Buffer.isBuffer(row.file_data)) {
+    return null;
+  }
+
+  return {
+    id: row.id,
+    companyId: row.company_id,
+    filename: row.filename,
+    mimeType: row.mime_type,
+    sizeBytes: row.size_bytes,
+    uploadedAt: row.uploaded_at,
+    sortOrder: row.sort_order,
+    buffer: row.file_data,
+  };
+}
+
+export function deleteCompanySubmittedFile(
+  companyId: string,
+  fileId: string
+): boolean {
+  const db = getDatabase();
+  if (!db) return false;
+
+  const cleanCompanyId = companyId.trim();
+  const cleanFileId = fileId.trim();
+  if (!SAFE_ID_RE.test(cleanCompanyId) || !SAFE_ID_RE.test(cleanFileId)) {
+    return false;
+  }
+
+  const result = db
+    .prepare(
+      `DELETE FROM company_submitted_files
+       WHERE id = ? AND company_id = ?`
+    )
+    .run(cleanFileId, cleanCompanyId);
+
+  return result.changes > 0;
+}
+

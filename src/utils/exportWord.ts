@@ -20,6 +20,7 @@ import {
 } from 'docx';
 import {
   COMPANY_STATUS_OPTIONS,
+  formatAttachmentBytes,
   getCompanyCompletionCount,
   getCompanyStatusLabel,
   getSafeExternalUrl,
@@ -1328,6 +1329,16 @@ function buildCompanyDetailTable(
 
   const cols = [2600, CONTENT_WIDTH_TWIPS - 2600];
 
+  const submittedFilesSummary =
+    company.submittedFiles.length > 0
+      ? company.submittedFiles
+          .map(
+            (file) =>
+              `・${file.filename}（${formatAttachmentBytes(file.sizeBytes)}）`
+          )
+          .join('\n')
+      : '';
+
   const detailFields: Array<{ label: string; value: string }> = [
     { label: '選考ステータス', value: statusLabel },
     { label: '希望職種', value: company.desiredRole.trim() },
@@ -1335,6 +1346,8 @@ function buildCompanyDetailTable(
     { label: '提示条件・気になる条件', value: company.conditions },
     { label: 'どこにアピールするか（強み・志望動機）', value: company.appealPoints },
     { label: '面接で聞きたいこと（逆質問）', value: company.questionsToAsk },
+    { label: '提出したファイル', value: submittedFilesSummary },
+    { label: '添付ファイルについての備考', value: company.submittedFilesNote },
     ...company.customFields.map((field) => ({
       label: field.label.trim() || '独自項目',
       value: field.value,

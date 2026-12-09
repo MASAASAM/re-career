@@ -6,7 +6,11 @@ import {
 } from '../data/weights';
 
 import {
+  isAllowedSubmittedFilename,
   isValidCompanyStatus,
+  MAX_SUBMITTED_FILE_BYTES,
+  MAX_SUBMITTED_FILES_PER_COMPANY,
+  type CompanySubmittedFile,
   type CustomCompanyField,
   type TargetCompany,
 } from '../data/companies';
@@ -95,6 +99,7 @@ export function exportSettingsAsJson(params: {
     ? sortBySortOrder(params.companies).map((company, index) => ({
         ...company,
         sortOrder: index,
+        submittedFiles: sortBySortOrder(company.submittedFiles),
         customFields: sortBySortOrder(company.customFields),
       }))
     : undefined;
@@ -432,6 +437,85 @@ export function parseImportedSettingsJson(
         )
         .map(({ field }, index) => ({ ...field, sortOrder: index }));
 
+      const rawSubmittedFiles: Array<{
+        file: CompanySubmittedFile;
+        sortOrder: number;
+        rawIndex: number;
+      }> = [];
+      if (Array.isArray(rawCompany.submittedFiles)) {
+        const seenFileIds = new Set<string>();
+        for (
+          let j = 0;
+          j < rawCompany.submittedFiles.length &&
+          rawSubmittedFiles.length < MAX_SUBMITTED_FILES_PER_COMPANY;
+          j += 1
+        ) {
+          const rawFile = rawCompany.submittedFiles[j];
+          if (!isPlainObject(rawFile)) continue;
+          const rawFilename =
+            typeof rawFile.filename === 'string'
+              ? rawFile.filename
+                  .replace(/[\u0000-\u001F\u007F]/g, '')
+                  .replace(/[\\/]/g, '_')
+                  .trim()
+                  .slice(0, 120)
+              : '';
+          if (!rawFilename || !isAllowedSubmittedFilename(rawFilename)) {
+            continue;
+          }
+          const rawFileId =
+            typeof rawFile.id === 'string' &&
+            /^[A-Za-z0-9_-]{1,64}$/.test(rawFile.id.trim())
+              ? rawFile.id.trim()
+              : `file-${i + 1}-${j + 1}`;
+          const fileId = seenFileIds.has(rawFileId)
+            ? `${rawFileId}-${j + 1}`
+            : rawFileId;
+          seenFileIds.add(fileId);
+          const sizeBytes =
+            typeof rawFile.sizeBytes === 'number' &&
+            Number.isFinite(rawFile.sizeBytes)
+              ? Math.max(
+                  0,
+                  Math.min(MAX_SUBMITTED_FILE_BYTES, Math.round(rawFile.sizeBytes))
+                )
+              : 0;
+          const uploadedAt =
+            typeof rawFile.uploadedAt === 'string' &&
+            !Number.isNaN(Date.parse(rawFile.uploadedAt))
+              ? rawFile.uploadedAt
+              : new Date().toISOString();
+          const mimeType =
+            typeof rawFile.mimeType === 'string' && rawFile.mimeType.trim()
+              ? rawFile.mimeType.trim().slice(0, 100)
+              : 'application/octet-stream';
+          const fileSortOrder =
+            typeof rawFile.sortOrder === 'number' &&
+            Number.isFinite(rawFile.sortOrder)
+              ? Math.max(0, Math.round(rawFile.sortOrder))
+              : j;
+          rawSubmittedFiles.push({
+            file: {
+              id: fileId,
+              filename: rawFilename,
+              mimeType,
+              sizeBytes,
+              uploadedAt,
+              sortOrder: fileSortOrder,
+            },
+            sortOrder: fileSortOrder,
+            rawIndex: j,
+          });
+        }
+      }
+      const submittedFiles: CompanySubmittedFile[] = rawSubmittedFiles
+        .sort((a, b) =>
+          a.sortOrder !== b.sortOrder
+            ? a.sortOrder - b.sortOrder
+            : a.rawIndex - b.rawIndex
+        )
+        .map(({ file }, index) => ({ ...file, sortOrder: index }));
+
       const companySortOrder =
         typeof rawCompany.sortOrder === 'number' &&
         Number.isFinite(rawCompany.sortOrder)
@@ -467,6 +551,11 @@ export function parseImportedSettingsJson(
           questionsToAsk:
             typeof rawCompany.questionsToAsk === 'string'
               ? rawCompany.questionsToAsk.slice(0, 600)
+              : '',
+          submittedFiles,
+          submittedFilesNote:
+            typeof rawCompany.submittedFilesNote === 'string'
+              ? rawCompany.submittedFilesNote.slice(0, 1000)
               : '',
           customFields,
           sortOrder: companySortOrder,

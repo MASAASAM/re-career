@@ -110,6 +110,9 @@ export function CompanyPrepSummary({
                         {company.desiredRole.trim()
                           ? ` · ${company.desiredRole.trim()}`
                           : ''}
+                        {company.submittedFiles.length > 0
+                          ? ` · 添付 ${company.submittedFiles.length}件`
+                          : ''}
                       </p>
                     </div>
                     <span className="text-[11px] font-medium text-[var(--theme-ink)] tabular-nums shrink-0">

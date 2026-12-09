@@ -1,22 +1,31 @@
-import { useMemo, useState, type DragEvent, type FormEvent } from 'react';
+import { useMemo, useRef, useState, type ChangeEvent, type DragEvent, type FormEvent } from 'react';
 import {
   ArrowDown,
   ArrowUp,
   Building2,
   ChevronDown,
   ChevronUp,
+  Download,
   ExternalLink,
+  FileText,
   GripVertical,
+  Loader2,
+  Paperclip,
   Plus,
   Search,
   Trash2,
+  Upload,
   X,
 } from 'lucide-react';
 import {
   COMPANY_STATUS_OPTIONS,
+  MAX_SUBMITTED_FILES_PER_COMPANY,
+  SUBMITTED_FILE_ACCEPT_ATTR,
   SUGGESTED_COMPANY_FIELD_LABELS,
+  formatAttachmentBytes,
   getSafeExternalUrl,
   type CompanyStatus,
+  type CompanySubmittedFile,
   type TargetCompany,
 } from '../data/companies';
 
@@ -36,6 +45,15 @@ interface CompanyPrepStepProps {
     visibleIds?: string[]
   ) => void;
   onReorderCompany: (sourceId: string, targetId: string) => void;
+  onUploadSubmittedFiles: (
+    companyId: string,
+    files: File[]
+  ) => Promise<{ uploaded: CompanySubmittedFile[]; errors: string[] }>;
+  onDownloadSubmittedFile: (
+    companyId: string,
+    file: CompanySubmittedFile
+  ) => Promise<void>;
+  onRemoveSubmittedFile: (companyId: string, fileId: string) => Promise<void>;
   onAddCustomField: (companyId: string, label: string) => void;
   onUpdateCustomField: (
     companyId: string,
@@ -57,6 +75,16 @@ interface CompanyPrepStepProps {
 
 type StatusFilter = 'all' | CompanyStatus;
 
+function formatUploadedTimestamp(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '';
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  const hh = String(date.getHours()).padStart(2, '0');
+  const mm = String(date.getMinutes()).padStart(2, '0');
+  return `${month}/${day} ${hh}:${mm}`;
+}
+
 export function CompanyPrepStep({
   companies,
   selectedRoles,
@@ -66,6 +94,9 @@ export function CompanyPrepStep({
   onRemoveCompany,
   onMoveCompany,
   onReorderCompany,
+  onUploadSubmittedFiles,
+  onDownloadSubmittedFile,
+  onRemoveSubmittedFile,
   onAddCustomField,
   onUpdateCustomField,
   onRemoveCustomField,
@@ -98,6 +129,20 @@ export function CompanyPrepStep({
     fieldId: string;
   } | null>(null);
 
+  const [uploadingCompanyId, setUploadingCompanyId] = useState<string | null>(
+    null
+  );
+  const [fileDropHoverCompanyId, setFileDropHoverCompanyId] = useState<
+    string | null
+  >(null);
+  const [fileErrorsByCompany, setFileErrorsByCompany] = useState<
+    Record<string, string>
+  >({});
+  const [downloadingFileKey, setDownloadingFileKey] = useState<string | null>(
+    null
+  );
+  const fileInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
+
   const normalizedQuery = searchQuery.trim().toLowerCase();
 
   const filteredCompanies = useMemo(() => {
@@ -110,12 +155,18 @@ export function CompanyPrepStep({
         .map((field) => `${field.label} ${field.value}`)
         .join(' ')
         .toLowerCase();
+      const filesText = company.submittedFiles
+        .map((file) => file.filename)
+        .join(' ')
+        .toLowerCase();
       return (
         company.name.toLowerCase().includes(normalizedQuery) ||
         company.desiredRole.toLowerCase().includes(normalizedQuery) ||
         company.conditions.toLowerCase().includes(normalizedQuery) ||
         company.appealPoints.toLowerCase().includes(normalizedQuery) ||
         company.questionsToAsk.toLowerCase().includes(normalizedQuery) ||
+        company.submittedFilesNote.toLowerCase().includes(normalizedQuery) ||
+        filesText.includes(normalizedQuery) ||
         customText.includes(normalizedQuery)
       );
     });
@@ -266,6 +317,67 @@ export function CompanyPrepStep({
     onAddCustomField(companyId, label);
     setNewFieldLabel('');
     setAddingFieldCompanyId(null);
+  };
+
+  const handleAttachSelectedFiles = async (
+    companyId: string,
+    fileList: FileList | File[] | null
+  ) => {
+    if (!fileList || fileList.length === 0) return;
+    const files = Array.from(fileList);
+    setUploadingCompanyId(companyId);
+    setFileErrorsByCompany((prev) => {
+      const next = { ...prev };
+      delete next[companyId];
+      return next;
+    });
+
+    try {
+      const result = await onUploadSubmittedFiles(companyId, files);
+      if (result.errors.length > 0) {
+        setFileErrorsByCompany((prev) => ({
+          ...prev,
+          [companyId]: result.errors.join(' '),
+        }));
+      }
+    } finally {
+      setUploadingCompanyId((prev) => (prev === companyId ? null : prev));
+    }
+  };
+
+  const handleAttachmentInputChange = (
+    e: ChangeEvent<HTMLInputElement>,
+    companyId: string
+  ) => {
+    const selected = e.target.files ? Array.from(e.target.files) : [];
+    e.target.value = '';
+    if (selected.length > 0) {
+      void handleAttachSelectedFiles(companyId, selected);
+    }
+  };
+
+  const handleAttachmentDrop = (
+    e: DragEvent<HTMLDivElement>,
+    companyId: string
+  ) => {
+    if (!e.dataTransfer?.files || e.dataTransfer.files.length === 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    setFileDropHoverCompanyId(null);
+    void handleAttachSelectedFiles(companyId, e.dataTransfer.files);
+  };
+
+  const handleDownloadAttachment = async (
+    companyId: string,
+    file: CompanySubmittedFile
+  ) => {
+    const key = `${companyId}:${file.id}`;
+    setDownloadingFileKey(key);
+    try {
+      await onDownloadSubmittedFile(companyId, file);
+    } finally {
+      setDownloadingFileKey((prev) => (prev === key ? null : prev));
+    }
   };
 
   return (
@@ -750,6 +862,227 @@ export function CompanyPrepStep({
                         maxLength={600}
                         className="mt-1.5 w-full rounded-lg border border-[var(--theme-border-control)] bg-white px-3 py-2.5 text-sm leading-relaxed text-slate-900 placeholder:text-slate-400 transition-colors hover:border-[var(--theme-border-hover)] focus:border-[var(--theme-primary)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--theme-ring)]"
                       />
+                    </div>
+
+                    <div className="border-t border-[var(--theme-border-subtle)] pt-5">
+                      <div className="flex flex-wrap items-baseline justify-between gap-2">
+                        <div className="flex items-center gap-1.5">
+                          <Paperclip
+                            aria-hidden="true"
+                            className="h-3.5 w-3.5 text-[var(--theme-ink)]"
+                          />
+                          <span className="text-xs font-semibold text-slate-700">
+                            提出したファイル・添付資料
+                          </span>
+                        </div>
+                        <span className="text-[11px] text-slate-500 tabular-nums">
+                          {company.submittedFiles.length} / {MAX_SUBMITTED_FILES_PER_COMPANY} 件 · 1ファイル最大10MB
+                        </span>
+                      </div>
+
+                      <input
+                        ref={(node) => {
+                          fileInputRefs.current[company.id] = node;
+                        }}
+                        type="file"
+                        multiple
+                        accept={SUBMITTED_FILE_ACCEPT_ATTR}
+                        onChange={(e) =>
+                          handleAttachmentInputChange(e, company.id)
+                        }
+                        className="sr-only"
+                        aria-label={`${companyLabel}の提出ファイルを添付`}
+                      />
+
+                      <div
+                        data-pdf-ignore="true"
+                        onDragOver={(e) => {
+                          if (e.dataTransfer?.types.includes('Files')) {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            setFileDropHoverCompanyId(company.id);
+                          }
+                        }}
+                        onDragLeave={(e) => {
+                          e.stopPropagation();
+                          if (fileDropHoverCompanyId === company.id) {
+                            setFileDropHoverCompanyId(null);
+                          }
+                        }}
+                        onDrop={(e) => handleAttachmentDrop(e, company.id)}
+                        className={`mt-2 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-dashed px-3.5 py-2.5 transition-colors ${
+                          fileDropHoverCompanyId === company.id
+                            ? 'border-[var(--theme-primary)] bg-[var(--theme-surface-tray)]'
+                            : 'border-[var(--theme-border-control)] bg-[var(--theme-surface-soft)]'
+                        }`}
+                      >
+                        <div className="min-w-0 flex-1">
+                          <p className="text-xs text-slate-700">
+                            履歴書・職務経歴書・ポートフォリオ等をドラッグ＆ドロップ、またはボタンから複数添付できます
+                          </p>
+                          <p className="mt-0.5 text-[11px] text-slate-500">
+                            対応形式：PDF / Word / Excel / PowerPoint / テキスト / 画像 / ZIP
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={
+                            uploadingCompanyId === company.id ||
+                            company.submittedFiles.length >=
+                              MAX_SUBMITTED_FILES_PER_COMPANY
+                          }
+                          onClick={() =>
+                            fileInputRefs.current[company.id]?.click()
+                          }
+                          className="inline-flex h-8 items-center gap-1.5 rounded-md border border-[var(--theme-border-control)] bg-white px-3 text-xs font-medium text-slate-700 transition-colors hover:border-[var(--theme-border-hover)] hover:bg-white hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-50 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--theme-ring)]"
+                        >
+                          {uploadingCompanyId === company.id ? (
+                            <Loader2
+                              aria-hidden="true"
+                              className="h-3.5 w-3.5 animate-spin text-[var(--theme-ink)]"
+                            />
+                          ) : (
+                            <Upload
+                              aria-hidden="true"
+                              className="h-3.5 w-3.5 text-[var(--theme-ink)]"
+                            />
+                          )}
+                          <span>
+                            {uploadingCompanyId === company.id
+                              ? '保存中...'
+                              : 'ファイルを追加（複数可）'}
+                          </span>
+                        </button>
+                      </div>
+
+                      {fileErrorsByCompany[company.id] && (
+                        <div
+                          role="alert"
+                          data-pdf-ignore="true"
+                          className="mt-2 flex items-center justify-between gap-2 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800"
+                        >
+                          <span>{fileErrorsByCompany[company.id]}</span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setFileErrorsByCompany((prev) => {
+                                const next = { ...prev };
+                                delete next[company.id];
+                                return next;
+                              })
+                            }
+                            aria-label="エラー表示を閉じる"
+                            className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded hover:bg-red-100"
+                          >
+                            <X aria-hidden="true" className="h-3 w-3" />
+                          </button>
+                        </div>
+                      )}
+
+                      {company.submittedFiles.length > 0 && (
+                        <ul className="mt-2.5 divide-y divide-[var(--theme-border-subtle)] rounded-lg border border-[var(--theme-border)] bg-white">
+                          {company.submittedFiles.map((file) => {
+                            const fileKey = `${company.id}:${file.id}`;
+                            const isDownloading =
+                              downloadingFileKey === fileKey;
+                            const uploadedLabel = formatUploadedTimestamp(
+                              file.uploadedAt
+                            );
+                            return (
+                              <li
+                                key={file.id}
+                                className="flex items-center justify-between gap-3 px-3.5 py-2"
+                              >
+                                <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                                  <FileText
+                                    aria-hidden="true"
+                                    className="h-4 w-4 shrink-0 text-[var(--theme-ink)]"
+                                  />
+                                  <div className="min-w-0 flex-1">
+                                    <p className="truncate text-xs font-semibold text-slate-900">
+                                      {file.filename}
+                                    </p>
+                                    <p className="mt-0.5 text-[11px] text-slate-500 tabular-nums">
+                                      {formatAttachmentBytes(file.sizeBytes)}
+                                      {uploadedLabel
+                                        ? ` · ${uploadedLabel} 保存`
+                                        : ''}
+                                    </p>
+                                  </div>
+                                </div>
+
+                                <div
+                                  data-pdf-ignore="true"
+                                  className="flex items-center gap-1 shrink-0"
+                                >
+                                  <button
+                                    type="button"
+                                    disabled={isDownloading}
+                                    onClick={() =>
+                                      void handleDownloadAttachment(
+                                        company.id,
+                                        file
+                                      )
+                                    }
+                                    className="inline-flex h-7 items-center gap-1 rounded border border-[var(--theme-border-control)] bg-white px-2 text-[11px] font-medium text-slate-700 transition-colors hover:border-[var(--theme-border-hover)] hover:bg-[var(--theme-surface-soft)] hover:text-slate-900 disabled:cursor-wait disabled:opacity-60 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--theme-ring)]"
+                                  >
+                                    {isDownloading ? (
+                                      <Loader2
+                                        aria-hidden="true"
+                                        className="h-3 w-3 animate-spin"
+                                      />
+                                    ) : (
+                                      <Download
+                                        aria-hidden="true"
+                                        className="h-3 w-3 text-[var(--theme-ink)]"
+                                      />
+                                    )}
+                                    <span>保存</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      void onRemoveSubmittedFile(
+                                        company.id,
+                                        file.id
+                                      )
+                                    }
+                                    aria-label={`添付ファイル「${file.filename}」を削除`}
+                                    className="inline-flex h-7 w-7 items-center justify-center rounded text-slate-400 transition-colors hover:bg-red-50 hover:text-red-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-400/40"
+                                  >
+                                    <Trash2
+                                      aria-hidden="true"
+                                      className="h-3.5 w-3.5"
+                                    />
+                                  </button>
+                                </div>
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      )}
+
+                      <div className="mt-3">
+                        <label
+                          htmlFor={`company-files-note-${company.id}`}
+                          className="block text-xs font-semibold text-slate-700"
+                        >
+                          添付ファイルについての備考
+                        </label>
+                        <textarea
+                          id={`company-files-note-${company.id}`}
+                          rows={2}
+                          value={company.submittedFilesNote}
+                          onChange={(e) =>
+                            onUpdateCompany(company.id, {
+                              submittedFilesNote: e.target.value,
+                            })
+                          }
+                          placeholder="例：履歴書と職務経歴書は2026/12/08にPDF化してマイページから提出。ポートフォリオはダイジェスト版を添付。"
+                          maxLength={800}
+                          className="mt-1.5 w-full rounded-lg border border-[var(--theme-border-control)] bg-white px-3 py-2 text-sm leading-relaxed text-slate-900 placeholder:text-slate-400 transition-colors hover:border-[var(--theme-border-hover)] focus:border-[var(--theme-primary)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--theme-ring)]"
+                        />
+                      </div>
                     </div>
 
                     {company.customFields.length > 0 && (

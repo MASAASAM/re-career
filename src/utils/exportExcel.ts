@@ -1,6 +1,7 @@
 import * as XLSX from 'xlsx';
 import {
   COMPANY_STATUS_OPTIONS,
+  formatAttachmentBytes,
   getCompanyCompletionCount,
   getCompanyStatusLabel,
   getSafeExternalUrl,
@@ -444,6 +445,8 @@ function buildCompaniesSheet(data: CareerPdfExportData): XLSX.WorkSheet {
     '提示条件・気になる条件',
     'アピールポイント（強み・志望動機）',
     '面接で聞きたいこと（逆質問）',
+    '提出ファイル一覧',
+    '添付ファイル備考',
     '独自項目まとめ',
   ];
 
@@ -452,6 +455,12 @@ function buildCompaniesSheet(data: CareerPdfExportData): XLSX.WorkSheet {
     ...data.companies.map((company, idx) => {
       const { filled, total } = getCompanyCompletionCount(company);
       const safeUrl = getSafeExternalUrl(company.url) ?? company.url.trim();
+      const submittedFilesSummary = company.submittedFiles
+        .map(
+          (file) =>
+            `${file.filename}（${formatAttachmentBytes(file.sizeBytes)}）`
+        )
+        .join('\n');
       const customSummary = company.customFields
         .map((field) => {
           const label = field.label.trim() || '独自項目';
@@ -470,14 +479,16 @@ function buildCompaniesSheet(data: CareerPdfExportData): XLSX.WorkSheet {
         company.conditions.trim(),
         company.appealPoints.trim(),
         company.questionsToAsk.trim(),
+        submittedFilesSummary,
+        company.submittedFilesNote.trim(),
         customSummary,
       ];
     }),
   ];
 
   return createFittedSheet(rows, {
-    minWidths: [8, 24, 16, 20, 12, 28, 32, 34, 32, 34],
-    maxWidths: [10, 34, 18, 28, 14, 42, 52, 56, 52, 56],
+    minWidths: [8, 24, 16, 20, 12, 28, 32, 34, 32, 28, 30, 34],
+    maxWidths: [10, 34, 18, 28, 14, 42, 52, 56, 52, 48, 52, 56],
     autoFilterHeaderRowIndex: 0,
   });
 }

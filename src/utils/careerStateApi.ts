@@ -1,5 +1,10 @@
 import { INDUSTRIES } from '../data/industries';
-import type { TargetCompany } from '../data/companies';
+import {
+  MAX_SUBMITTED_FILE_BYTES,
+  isAllowedSubmittedFilename,
+  type CompanySubmittedFile,
+  type TargetCompany,
+} from '../data/companies';
 import {
   DEFAULT_WEIGHT_CRITERIA,
   INITIAL_WEIGHTS,
@@ -11,7 +16,11 @@ import {
   isValidHexColor,
   normalizeHex,
 } from './themeColor';
-
+import {
+  deleteCompanyAttachmentFromSandbox,
+  readCompanyAttachmentFromSandbox,
+  saveCompanyAttachmentToSandbox,
+} from './companyAttachmentStorage';
 import { normalizeSortOrders, sortBySortOrder } from './sortOrder';
 
 export interface PersistedCustomCriterion {
@@ -84,6 +93,8 @@ export function buildPersistedCareerState(
   ).map((company, companyIndex) => ({
     ...company,
     sortOrder: companyIndex,
+    submittedFiles: sortBySortOrder(company.submittedFiles ?? []),
+    submittedFilesNote: company.submittedFilesNote ?? '',
     customFields: sortBySortOrder(company.customFields),
   }));
 
@@ -234,8 +245,19 @@ export function hydrateCareerState(
   const companies: TargetCompany[] = Array.isArray(saved.companies)
     ? normalizeSortOrders(sortBySortOrder(saved.companies)).map((company) => ({
         ...company,
+        submittedFiles: normalizeSortOrders(
+          sortBySortOrder(
+            Array.isArray(company.submittedFiles) ? company.submittedFiles : []
+          )
+        ),
+        submittedFilesNote:
+          typeof company.submittedFilesNote === 'string'
+            ? company.submittedFilesNote
+            : '',
         customFields: normalizeSortOrders(
-          sortBySortOrder(Array.isArray(company.customFields) ? company.customFields : [])
+          sortBySortOrder(
+            Array.isArray(company.customFields) ? company.customFields : []
+          )
         ),
       }))
     : [];
@@ -545,3 +567,128 @@ export async function importSqliteBackupFile(
     backups: Array.isArray(data.backups) ? data.backups : [],
   };
 }
+
+export async function uploadCompanySubmittedFile(
+  companyId: string,
+  file: File,
+  nextSortOrder = 0
+): Promise<CompanySubmittedFile> {
+  if (!file || !file.name) {
+    throw new Error('添付するファイルを選択してください。');
+  }
+  if (!isAllowedSubmittedFilename(file.name)) {
+    throw new Error(
+      `「${file.name}」は対応していないファイル形式です（PDF・Word・Excel・PowerPoint・テキスト・画像・ZIP形式を選択してください）。`
+    );
+  }
+  if (file.size <= 0 || file.size > MAX_SUBMITTED_FILE_BYTES) {
+    throw new Error(
+      `「${file.name}」のファイルサイズが不正です（10MB以下のファイルを選択してください）。`
+    );
+  }
+
+  const buffer = await file.arrayBuffer();
+  const response = await fetch(
+    `/api/companies/${encodeURIComponent(companyId)}/files`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/octet-stream',
+        'X-File-Name': encodeURIComponent(file.name),
+        'X-File-Type': file.type || 'application/octet-stream',
+        Accept: 'application/json',
+      },
+      body: buffer,
+    }
+  );
+
+  if (response.status === 503) {
+    // Fallback to browser OPFS sandbox if server SQLite is disabled
+    const localId = `file-${Date.now().toString(36)}-${Math.random()
+      .toString(36)
+      .slice(2, 8)}`;
+    const savedLocal = await saveCompanyAttachmentToSandbox(
+      companyId,
+      localId,
+      buffer
+    );
+    if (!savedLocal) {
+      throw new Error('添付ファイルの保存に失敗しました。');
+    }
+    return {
+      id: localId,
+      filename: file.name.slice(0, 120),
+      mimeType: file.type || 'application/octet-stream',
+      sizeBytes: file.size,
+      uploadedAt: new Date().toISOString(),
+      sortOrder: nextSortOrder,
+    };
+  }
+
+  if (!response.ok) {
+    const errBody = (await response.json().catch(() => null)) as {
+      error?: string;
+    } | null;
+    throw new Error(
+      errBody?.error || `「${file.name}」の保存に失敗しました。`
+    );
+  }
+
+  const data = (await response.json()) as { file: CompanySubmittedFile };
+  await saveCompanyAttachmentToSandbox(companyId, data.file.id, buffer);
+  return data.file;
+}
+
+export async function downloadCompanySubmittedFile(
+  companyId: string,
+  fileMeta: CompanySubmittedFile
+): Promise<void> {
+  const response = await fetch(
+    `/api/companies/${encodeURIComponent(companyId)}/files/${encodeURIComponent(
+      fileMeta.id
+    )}/download`,
+    { method: 'GET' }
+  );
+
+  if (response.ok) {
+    const blob = await response.blob();
+    triggerBlobDownload(blob, fileMeta.filename);
+    return;
+  }
+
+  const sandboxBytes = await readCompanyAttachmentFromSandbox(
+    companyId,
+    fileMeta.id
+  );
+  if (sandboxBytes) {
+    triggerBlobDownload(
+      new Blob([sandboxBytes], {
+        type: fileMeta.mimeType || 'application/octet-stream',
+      }),
+      fileMeta.filename
+    );
+    return;
+  }
+
+  throw new Error(
+    `「${fileMeta.filename}」の読み込みに失敗しました。ファイルが見つかりません。`
+  );
+}
+
+export async function deleteCompanySubmittedFileOnServer(
+  companyId: string,
+  fileId: string
+): Promise<void> {
+  try {
+    await fetch(
+      `/api/companies/${encodeURIComponent(companyId)}/files/${encodeURIComponent(
+        fileId
+      )}`,
+      { method: 'DELETE', headers: { Accept: 'application/json' } }
+    );
+  } catch {
+    // Continue local sandbox cleanup even if server is unreachable
+  }
+  await deleteCompanyAttachmentFromSandbox(companyId, fileId);
+}
+
